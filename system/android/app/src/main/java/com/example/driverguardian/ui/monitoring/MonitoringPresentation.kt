@@ -8,6 +8,7 @@ import com.example.driverguardian.ai.monitoring.model.FaceRuntimeState
 import com.example.driverguardian.ai.monitoring.model.MonitoringDiagnostics
 import com.example.driverguardian.ai.monitoring.model.MonitoringRuntimeState
 import com.example.driverguardian.ai.monitoring.model.MonitoringSnapshot
+import com.example.driverguardian.ai.physical.PhysicalConfig
 import java.util.Locale
 
 data class FeatureScoreItem(
@@ -24,6 +25,7 @@ data class MonitoringPresentation(
     val ear: String,
     val mar: String,
     val perclos: String,
+    val perclosStatus: String,
     val headPose: String,
     val timebaseStatus: String,
     val performance: String,
@@ -62,6 +64,16 @@ data class MonitoringPresentation(
             val eval = snapshot?.windowEvaluation
             val status = eval?.status ?: PipelineStatus.WARMING_UP
             val fusion = eval?.fusionSummary
+            val perclosStatus = when {
+                physical == null || !physical.faceDetected -> "PERCLOS NO_FACE • đang chờ khuôn mặt"
+                !physical.eyeReady -> "PERCLOS CALIBRATING • ${physical.eyeCalibrationSamples}/${physical.eyeCalibrationSamplesRequired} mẫu"
+                physical.perclosPct == null &&
+                    (diagnostics.cameraGapSec ?: 0.0) > PhysicalConfig.DEFAULT_MAX_GAP_SEC ->
+                    "PERCLOS GAP_TOO_LARGE • gap=${number(diagnostics.cameraGapSec, 3)}s"
+                physical.perclosPct == null ->
+                    "PERCLOS NO_CONTINUOUS_WINDOW • observed=${number(physical.eyeObservedSec, 1)}s"
+                else -> "PERCLOS VALID • observed=${number(physical.eyeObservedSec, 1)}s"
+            }
 
             val eyeStateText = when (physical?.eyeState) {
                 1 -> "CLOSED (1)"
@@ -140,8 +152,10 @@ data class MonitoringPresentation(
                     "(Δf=${resHz?.let { "${number(it, 3)} Hz" } ?: "—"}, obs=${number(headMotionObs, 1)}s)"
             }
 
-            val neuralSummary = if (eval == null) {
-                "Model: ${diagnostics.onnxModelVariant ?: "drowsy_classifier_int8.onnx"} • Chờ chu kỳ 1Hz"
+            val neuralSummary = if (diagnostics.onnxErrorMessage != null) {
+                "Lỗi ONNX FP32: ${diagnostics.onnxErrorMessage} • Physical Branch vẫn hoạt động"
+            } else if (eval == null) {
+                "Model: ${diagnostics.onnxModelVariant ?: "drowsy_classifier_fp32.onnx"} • Chờ chu kỳ 1Hz"
             } else {
                 "Grid 5FPS: ${eval.neuralBufferSize} frames • " +
                     "p4_old Cache: ${eval.cachedP4Count}/50 (ΔT_new=${eval.latestDeltaFramesCount}) • " +
@@ -307,6 +321,7 @@ data class MonitoringPresentation(
                 ear = number(physical?.ear, 3),
                 mar = number(physical?.mar, 3),
                 perclos = physical?.perclosPct?.let { "${number(it, 1)}%" } ?: "—",
+                perclosStatus = perclosStatus,
                 headPose = triple(physical?.pitchDeg, physical?.yawDeg, physical?.rollDeg),
                 timebaseStatus = "${diagnostics.timebaseRelation} / offset ${diagnostics.timebaseOffsetNs?.let { "$it ns" } ?: "—"}",
                 performance = listOfNotNull(

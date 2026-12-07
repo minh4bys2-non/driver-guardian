@@ -40,20 +40,13 @@ object CameraXHardwareConfig {
             .also { it.setAnalyzer(ingestExecutor, analyzer) }
     }
 
-    /**
-     * Chuẩn hóa hướng màn hình cho ứng dụng chạy ở chế độ sensorLandscape.
-     * Luôn giữ ROTATION_90 hoặc ROTATION_270 khi người dùng xoay ngang điện thoại/máy tính bảng.
-     * Chống hiện tượng ghim nhầm ROTATION_0 (Portrait) khi vừa chuyển từ màn hình khóa.
-     */
-    fun resolveLandscapeTargetRotation(
-        displayRotation: Int,
-        isNaturalLandscapeDevice: Boolean = false,
-    ): Int = when (displayRotation) {
-        Surface.ROTATION_90, Surface.ROTATION_270 -> displayRotation
-        Surface.ROTATION_0, Surface.ROTATION_180 -> {
-            if (isNaturalLandscapeDevice) displayRotation else Surface.ROTATION_90
-        }
-        else -> Surface.ROTATION_90
+    /** Keeps CameraX target rotation aligned with the actual display in both orientations. */
+    fun resolveTargetRotation(displayRotation: Int): Int = when (displayRotation) {
+        Surface.ROTATION_0,
+        Surface.ROTATION_90,
+        Surface.ROTATION_180,
+        Surface.ROTATION_270 -> displayRotation
+        else -> Surface.ROTATION_0
     }
 
     /**

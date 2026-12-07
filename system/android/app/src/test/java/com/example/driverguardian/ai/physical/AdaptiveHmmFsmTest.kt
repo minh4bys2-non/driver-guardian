@@ -68,4 +68,48 @@ class AdaptiveHmmFsmTest {
         assertNull(detector.normal)
         assertNull(detector.eventReference)
     }
+
+    @Test
+    fun perclosRespondsToControlledOpenAndClosedEyeSequence() {
+        val detector = AdaptiveHmmFsm(mode = "eye", fps = 20, initDurationSec = 0.5)
+        var time = 0.0
+        repeat(10) {
+            time += 0.05
+            detector.process(0.32, time)
+        }
+        repeat(20) {
+            time += 0.05
+            detector.process(0.32, time)
+        }
+        val openOnly = detector.process(0.32, time + 0.05)
+        assertEquals(0.0, openOnly.perclos!!, 1e-6)
+        time += 0.05
+
+        var closed = openOnly
+        repeat(20) {
+            time += 0.05
+            closed = detector.process(0.04, time)
+        }
+        assertNotNull(closed.perclos)
+        assertTrue("Closed-eye time must increase PERCLOS", closed.perclos!! > 40.0)
+
+        repeat(20) {
+            time += 0.05
+            closed = detector.process(0.32, time)
+        }
+        assertTrue("New open-eye time must reduce the ratio", closed.perclos!! < 40.0)
+    }
+
+    @Test
+    fun perclosHistorySurvivesNormalUpdatesButRejectsConfiguredLargeGap() {
+        val detector = AdaptiveHmmFsm(mode = "eye", fps = 10, initDurationSec = 0.4, maxGapSec = 0.25)
+        var time = 0.0
+        repeat(4) { time += 0.1; detector.process(0.30, time) }
+        repeat(4) { time += 0.1; detector.process(0.03, time) }
+        val beforeGap = detector.process(0.03, time + 0.1)
+        assertNotNull(beforeGap.perclos)
+        val afterGap = detector.process(0.03, time + 1.0)
+        assertEquals(beforeGap.observedSeconds, afterGap.observedSeconds, 1e-6)
+        assertEquals(beforeGap.perclos!!, afterGap.perclos!!, 1e-6)
+    }
 }

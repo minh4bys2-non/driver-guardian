@@ -26,7 +26,9 @@ data class AdaptiveHmmFsmResult(
     val eventCount: Int = 0,
     val ratePerMinute: Double,
     val prolonged: Boolean,
-    val observedSeconds: Double
+    val observedSeconds: Double,
+    val calibrationSamples: Int,
+    val calibrationSamplesRequired: Int,
 )
 
 /**
@@ -212,7 +214,9 @@ class AdaptiveHmmFsm(
             eventCount = fsmRes.eventCount,
             ratePerMinute = fsmRes.ratePerMinute,
             prolonged = fsmRes.prolonged,
-            observedSeconds = validSec
+            observedSeconds = validSec,
+            calibrationSamples = if (initialized) initFrames else samples.size,
+            calibrationSamplesRequired = initFrames,
         )
     }
 

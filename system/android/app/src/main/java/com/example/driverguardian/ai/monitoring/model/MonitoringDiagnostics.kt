@@ -10,6 +10,7 @@ data class MonitoringDiagnostics(
     val timebaseRelation: TimebaseRelation = TimebaseRelation.UNVERIFIED,
     val timebaseOffsetNs: Long? = null,
     val cameraFps: Double? = null,
+    val cameraGapSec: Double? = null,
     val inferenceMs: Double? = null,
     val physicalProcessingMs: Double? = null,
     val sensorHz: Double? = null,
@@ -21,5 +22,6 @@ data class MonitoringDiagnostics(
     val workerTotalMs: Double? = null,
     val activeDelegate: String? = null,
     val onnxModelVariant: String? = null,
+    val onnxErrorMessage: String? = null,
     val balanceBrightnessEnabled: Boolean = MonitoringConfig.DEFAULT_BALANCE_BRIGHTNESS_ENABLED,
 )

@@ -1,9 +1,12 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.driverguardian.ui.screens.summary
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import com.example.driverguardian.ui.components.ResponsiveRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -39,13 +42,13 @@ fun TripSummaryScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Tổng kết chuyến đi #${session.id}", style = MaterialTheme.typography.headlineMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ResponsiveRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard("Bắt đầu", formatDateTime(session.startTime), Modifier.weight(1f))
             MetricCard("Kết thúc", formatDateTime(session.endTime), Modifier.weight(1f))
             MetricCard("Tổng thời gian", formatDuration(session.durationSeconds), Modifier.weight(1f), SafeGreen)
             MetricCard("Tổng cảnh báo", session.totalAlerts.toString(), Modifier.weight(1f), WarningYellow)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ResponsiveRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DashboardCard("Dữ liệu chuyến đi", modifier = Modifier.weight(1f)) {
                 Text("Điểm an toàn: ${formatNullableNumber(session.safetyScore)}", style = MaterialTheme.typography.headlineMedium, color = SafeGreen)
                 Text("Cảnh báo mức 1: ${counts.warnings}")
@@ -59,7 +62,7 @@ fun TripSummaryScreen(
                 Text("• Kết thúc: ${formatDateTime(session.endTime)}")
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ResponsiveRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = onHome, modifier = Modifier.weight(1f).height(56.dp)) { Text("Về trang chủ") }
             OutlinedButton(onClick = { onDetail(session.id) }, modifier = Modifier.weight(1f).height(56.dp)) { Text("Xem chi tiết") }
             OutlinedButton(

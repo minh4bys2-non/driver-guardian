@@ -11,6 +11,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         OpenCvInitializer.ensureInitialized()
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             DriverGuardianTheme {
                 DriverGuardianApp()

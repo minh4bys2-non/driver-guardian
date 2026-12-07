@@ -87,6 +87,20 @@ class DriverMonitoringCoordinatorTest {
         assertNull(c.runtimeState.value.message)
     }
 
+    @Test fun onnxLoadFailureIsDiagnosticOnlyAndPhysicalBranchStillProcessesFrames() {
+        val physical = FakePhysical()
+        val c = DriverMonitoringCoordinator(physical, cameraTimestampSource = CameraTimestampSource.REALTIME)
+        c.startSession(1)
+        c.reportOnnxLoadError("missing or invalid FP32 model")
+
+        verifyRealtime(c, 1)
+
+        assertEquals(1, physical.calls)
+        assertNotNull(c.snapshot.value?.physical)
+        assertEquals("missing or invalid FP32 model", c.diagnostics.value.onnxErrorMessage)
+        assertNull(c.diagnostics.value.onnxModelVariant)
+    }
+
     @Test fun ignoresResultFromPreviousGeneration() {
         val physical = FakePhysical()
         val c = DriverMonitoringCoordinator(physical, cameraTimestampSource = CameraTimestampSource.REALTIME)

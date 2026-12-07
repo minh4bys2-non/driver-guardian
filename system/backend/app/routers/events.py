@@ -63,6 +63,31 @@ drowsiness_events_table = Table(
     Column("DURATION_MS", Integer),
     Column("ACKNOWLEDGED", String(1)),
     Column("SYNC_STATUS", String(20)),
+    Column("CLIENT_EVENT_ID", String(128)),
+)
+
+
+_EXISTING_CLIENT_EVENT_QUERY = text(
+    """
+    SELECT
+        EVENT_ID AS "event_id",
+        SESSION_ID AS "session_id",
+        EVENT_TIME AS "event_time",
+        DRIVER_STATE AS "driver_state",
+        ALERT_LEVEL AS "alert_level",
+        CONFIDENCE AS "confidence",
+        DROWSINESS_SCORE AS "drowsiness_score",
+        EAR_VALUE AS "ear_value",
+        MAR_VALUE AS "mar_value",
+        HEAD_POSE AS "head_pose",
+        DURATION_MS AS "duration_ms",
+        ACKNOWLEDGED AS "acknowledged",
+        SYNC_STATUS AS "sync_status",
+        CLIENT_EVENT_ID AS "client_event_id"
+    FROM DROWSINESS_EVENTS
+    WHERE SESSION_ID = :session_id
+      AND CLIENT_EVENT_ID = :client_event_id
+    """
 )
 
 
@@ -94,7 +119,7 @@ def create_drowsiness_event(
             {"session_id": payload.session_id},
         ).mappings().first()
 
-        if session is None or session["status"] != "ACTIVE":
+        if session is None:
             raise HTTPException(
                 status_code=404,
                 detail="Active driving session not found",
@@ -107,15 +132,38 @@ def create_drowsiness_event(
                 detail="Access denied to this driving session",
             )
 
+        # Idempotency lookup when client_event_id is provided (works even if session was later COMPLETED)
+        if payload.client_event_id is not None:
+            existing_event = database.execute(
+                _EXISTING_CLIENT_EVENT_QUERY,
+                {
+                    "session_id": payload.session_id,
+                    "client_event_id": payload.client_event_id,
+                },
+            ).mappings().first()
+            if existing_event is not None:
+                database.commit()
+                return dict(existing_event)
+
+        if session["status"] != "ACTIVE":
+            raise HTTPException(
+                status_code=404,
+                detail="Active driving session not found",
+            )
+
+        insert_values = {
+            "SESSION_ID": payload.session_id,
+            "DRIVER_STATE": payload.driver_state,
+            "ALERT_LEVEL": payload.alert_level,
+            "CONFIDENCE": payload.confidence,
+            "DURATION_MS": payload.duration_ms,
+        }
+        if payload.client_event_id is not None:
+            insert_values["CLIENT_EVENT_ID"] = payload.client_event_id
+
         insert_statement = (
             insert(drowsiness_events_table)
-            .values(
-                SESSION_ID=payload.session_id,
-                DRIVER_STATE=payload.driver_state,
-                ALERT_LEVEL=payload.alert_level,
-                CONFIDENCE=payload.confidence,
-                DURATION_MS=payload.duration_ms,
-            )
+            .values(**insert_values)
             .returning(
                 drowsiness_events_table.c.EVENT_ID.label("event_id"),
                 drowsiness_events_table.c.SESSION_ID.label("session_id"),
@@ -130,6 +178,7 @@ def create_drowsiness_event(
                 drowsiness_events_table.c.DURATION_MS.label("duration_ms"),
                 drowsiness_events_table.c.ACKNOWLEDGED.label("acknowledged"),
                 drowsiness_events_table.c.SYNC_STATUS.label("sync_status"),
+                drowsiness_events_table.c.CLIENT_EVENT_ID.label("client_event_id"),
             )
         )
 
@@ -154,6 +203,16 @@ def create_drowsiness_event(
         raise
     except IntegrityError as error:
         database.rollback()
+        if payload.client_event_id is not None:
+            existing_after_race = database.execute(
+                _EXISTING_CLIENT_EVENT_QUERY,
+                {
+                    "session_id": payload.session_id,
+                    "client_event_id": payload.client_event_id,
+                },
+            ).mappings().first()
+            if existing_after_race is not None:
+                return dict(existing_after_race)
         raise HTTPException(
             status_code=409,
             detail="Event violates database constraints",

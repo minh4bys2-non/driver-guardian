@@ -1,0 +1,62 @@
+{
+  "manifest_version": "1.0.0",
+  "generated_at": "2026-12-05T13:38:00+07:00",
+  "project": "Driver Guardian",
+  "models": {
+    "neural_drowsiness_classifier": {
+      "asset_path": "drowsy_classifier_fp32.onnx",
+      "model_version": "fp32-opset17-streaming",
+      "size_bytes": 7451123,
+      "sha256": "4BD7293EF06F4126026FE5972622A06131AEFD1C60A46247084E6F706CEA7FE2",
+      "producer": "pytorch",
+      "graph_name": "main_graph",
+      "execution_provider": "CPUExecutionProvider",
+      "enable_xnnpack": false,
+      "intra_op_threads": 2,
+      "inter_op_threads": 1,
+      "inputs": [
+        {
+          "name": "video",
+          "dtype": "UINT8",
+          "onnx_type": "tensor(uint8)",
+          "shape": ["num_frames", 3, 224, 224],
+          "layout": "NCHW RGB [0..255] letterbox-resized"
+        },
+        {
+          "name": "p4_old",
+          "dtype": "FLOAT32",
+          "onnx_type": "tensor(float)",
+          "shape": ["num_old_frames", 128, 14, 14],
+          "layout": "Incremental ConvGRU P4 feature cache (max 50 frames)"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prob",
+          "dtype": "FLOAT32",
+          "onnx_type": "tensor(float)",
+          "shape": [1, 2],
+          "semantics": "index 0 = ALERT probability, index 1 = DROWSY probability (probDrowsy)"
+        },
+        {
+          "name": "p4_features",
+          "dtype": "FLOAT32",
+          "onnx_type": "tensor(float)",
+          "shape": ["total_frames", 128, 14, 14],
+          "semantics": "Updated P4 feature cache (keep latest min(total_frames, 50))"
+        }
+      ],
+      "timeout_policy": {
+        "budget_ms": 1500,
+        "enforcement_mode": "POST_INFERENCE_LATENCY_DETECTION",
+        "notes": "ONNX Runtime Java OrtSession.run() is synchronous native execution; timeout marks AiModelHealthStatus.TIMEOUT after completion without corrupting native state."
+      }
+    },
+    "face_landmarker": {
+      "asset_path": "face_landmarker.task",
+      "size_bytes": 3758596,
+      "sha256": "64184E229B263107BC2B804C6625DB1341FF2BB731874B0BCC2FE6544E0BC9FF",
+      "delegate_policy": "GPU_WITH_RUNTIME_CPU_FALLBACK"
+    }
+  }
+}

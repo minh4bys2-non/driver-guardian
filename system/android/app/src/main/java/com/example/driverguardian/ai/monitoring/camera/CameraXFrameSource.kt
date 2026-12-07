@@ -108,7 +108,7 @@ class CameraXFrameSource(
                     }
                     val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
                     val rawDisplayRotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_90
-                    val targetRotation = CameraXHardwareConfig.resolveLandscapeTargetRotation(rawDisplayRotation)
+                    val targetRotation = CameraXHardwareConfig.resolveTargetRotation(rawDisplayRotation)
 
                     val previewInstance = Preview.Builder()
                         .setTargetRotation(targetRotation)
@@ -117,10 +117,9 @@ class CameraXFrameSource(
                     preview = previewInstance
 
                     val imageAnalysis = CameraXHardwareConfig.buildImageAnalysis(localExecutor, targetRotation) { proxy ->
-                        analyze(proxy, generation)
+                        analyze(proxy, generation, startToken)
                     }
                     analysis = imageAnalysis
-                    cameraProvider.unbindAll()
                     val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, previewInstance, imageAnalysis)
 
                     val listener = object : DisplayManager.DisplayListener {
@@ -129,7 +128,7 @@ class CameraXFrameSource(
                         override fun onDisplayChanged(displayId: Int) {
                             if (displayId == Display.DEFAULT_DISPLAY) {
                                 val newRaw = displayManager?.getDisplay(displayId)?.rotation ?: return
-                                val newRotation = CameraXHardwareConfig.resolveLandscapeTargetRotation(newRaw)
+                                val newRotation = CameraXHardwareConfig.resolveTargetRotation(newRaw)
                                 analysis?.targetRotation = newRotation
                                 preview?.targetRotation = newRotation
                             }
@@ -156,7 +155,11 @@ class CameraXFrameSource(
         }, ContextCompat.getMainExecutor(context))
     }
 
-    private fun analyze(proxy: ImageProxy, generation: Long) {
+    private fun analyze(proxy: ImageProxy, generation: Long, startToken: Long) {
+        if (!startGate.isCurrent(startToken)) {
+            proxy.close()
+            return
+        }
         val receiptElapsedNs = SystemClock.elapsedRealtimeNanos()
         val width = proxy.width
         val height = proxy.height
@@ -261,9 +264,10 @@ class CameraXFrameSource(
         }
         displayListener = null
         analysis?.clearAnalyzer()
+        val ownedUseCases = listOfNotNull(preview, analysis).toTypedArray()
+        if (ownedUseCases.isNotEmpty()) provider?.unbind(*ownedUseCases)
         analysis = null
         preview = null
-        provider?.unbindAll()
         provider = null
         executor?.shutdownNow()
         executor = null

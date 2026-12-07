@@ -3,6 +3,7 @@ package com.example.driverguardian.ui.screens.selection
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -138,7 +139,39 @@ private fun SelectionLists(
     onOpenEditVehicle: (Vehicle) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    BoxWithConstraints(modifier) {
+        if (maxWidth < 600.dp) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    state.authenticatedDriver?.let { driver ->
+                        DashboardCard("Tài xế đã đăng nhập") { AuthenticatedDriverCard(driver) }
+                    }
+                }
+                if (state.authenticatedDriver == null) {
+                    items(state.drivers, key = { "driver-${it.id}" }) { driver ->
+                        DriverCard(driver, driver.id == state.selectedDriverId) { onSelectDriver(driver.id) }
+                    }
+                }
+                item { Button(onClick = onOpenAddVehicle) { Text("Thêm phương tiện") } }
+                items(state.vehicles, key = { "vehicle-${it.id}" }) { vehicle ->
+                    VehicleCard(vehicle, vehicle.id == state.selectedVehicleId, { onSelectVehicle(vehicle.id) }, { onOpenEditVehicle(vehicle) })
+                }
+            }
+        } else {
+            WideSelectionLists(state, onSelectDriver, onSelectVehicle, onOpenAddVehicle, onOpenEditVehicle, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun WideSelectionLists(
+    state: DrivingSessionUiState,
+    onSelectDriver: (Int) -> Unit,
+    onSelectVehicle: (Int) -> Unit,
+    onOpenAddVehicle: () -> Unit,
+    onOpenEditVehicle: (Vehicle) -> Unit,
+    modifier: Modifier,
+) {    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (state.authenticatedDriver != null) {
             DashboardCard("Tài xế đã đăng nhập", modifier = Modifier.weight(1f)) {
                 AuthenticatedDriverCard(state.authenticatedDriver)

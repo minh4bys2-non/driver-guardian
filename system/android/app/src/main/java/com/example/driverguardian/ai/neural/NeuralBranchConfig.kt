@@ -6,9 +6,10 @@ package com.example.driverguardian.ai.neural
  */
 data class NeuralBranchConfig(
     // 1. Cấu hình Model ONNX trên ARMv8.0-A (Snapdragon 680)
-    // Ưu tiên INT8 hoặc FP32, tuyệt đối tránh FP16 trên CPU ARMv8.0-A
+    // Giai đoạn tích hợp hiện tại chỉ cho phép artifact FP32 đã được xác minh checksum.
     val primaryModelAssetPath: String = DEFAULT_PRIMARY_MODEL_ASSET_PATH,
-    val fallbackModelAssetPath: String = DEFAULT_FALLBACK_MODEL_ASSET_PATH,
+    val modelVersion: String = DEFAULT_MODEL_VERSION,
+    val expectedModelSha256: String = DEFAULT_MODEL_SHA256,
     val inputVideoTensorName: String = DEFAULT_INPUT_VIDEO_TENSOR_NAME,
     val inputP4OldTensorName: String = DEFAULT_INPUT_P4_OLD_TENSOR_NAME,
     val outputProbTensorName: String = DEFAULT_OUTPUT_PROB_TENSOR_NAME,
@@ -55,16 +56,20 @@ data class NeuralBranchConfig(
         }
         require(intraOpNumThreads >= 1 && interOpNumThreads >= 1) { "Invalid ONNX thread configuration" }
         require(p4Channels > 0 && p4Height > 0 && p4Width > 0) { "Invalid P4 feature dimensions" }
+        require(expectedModelSha256.matches(Regex("[0-9a-fA-F]{64}"))) { "Invalid ONNX SHA-256" }
+        require(drowsyClassIndex in 0 until DEFAULT_CLASS_COUNT) { "Invalid drowsy class index" }
     }
 
     companion object {
         const val DEFAULT_PRIMARY_MODEL_ASSET_PATH = "drowsy_classifier_fp32.onnx"
-        const val DEFAULT_FALLBACK_MODEL_ASSET_PATH = "drowsy_classifier_int8.onnx"
+        const val DEFAULT_MODEL_VERSION = "fp32-4bd7293e"
+        const val DEFAULT_MODEL_SHA256 = "4BD7293EF06F4126026FE5972622A06131AEFD1C60A46247084E6F706CEA7FE2"
         const val DEFAULT_INPUT_VIDEO_TENSOR_NAME = "video"
         const val DEFAULT_INPUT_P4_OLD_TENSOR_NAME = "p4_old"
         const val DEFAULT_OUTPUT_PROB_TENSOR_NAME = "prob"
         const val DEFAULT_OUTPUT_P4_FEATURES_TENSOR_NAME = "p4_features"
         const val DEFAULT_DROWSY_CLASS_INDEX = 1
+        const val DEFAULT_CLASS_COUNT = 2
 
         // Giới hạn đúng 2 luồng trên Snapdragon 680 để chừa 2 nhân Kryo 265 Gold cho Luồng 1B và Luồng 4 (UI)
         const val DEFAULT_INTRA_OP_NUM_THREADS = 2
@@ -72,7 +77,9 @@ data class NeuralBranchConfig(
         const val DEFAULT_ALLOW_SPINNING_CONFIG_KEY = "session.intra_op.allow_spinning"
         const val DEFAULT_ALLOW_SPINNING_CONFIG_VALUE = "0"
         const val DEFAULT_XNNPACK_THREADS_KEY = "intra_op_num_threads"
-        const val DEFAULT_ENABLE_XNNPACK = true
+        // Phase 5A A/B test proved XNNPACK EP in onnxruntime-android:1.30.0 triggers a fatal native SIGSEGV
+        // during OrtSession.createSession on x86_64; CPU Execution Provider is stable with 0.0 parity diff.
+        const val DEFAULT_ENABLE_XNNPACK = false
 
         const val DEFAULT_IMAGE_SIZE = 224
         const val DEFAULT_CHANNELS_RGB = 3

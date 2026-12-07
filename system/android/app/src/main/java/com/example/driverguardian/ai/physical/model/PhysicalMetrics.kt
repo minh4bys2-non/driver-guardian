@@ -70,6 +70,8 @@ data class PhysicalMetrics(
     // Window & phase offset metadata
     val windowSec: Double = PhysicalConfig.DEFAULT_WINDOW_SEC,
     val hmmJustInitialized: Boolean = false,
+    val eyeCalibrationSamples: Int = 0,
+    val eyeCalibrationSamplesRequired: Int = 0,
 ) {
     val blinkFreqPerMin: Double
         get() = blinkRatePerMin ?: 0.0

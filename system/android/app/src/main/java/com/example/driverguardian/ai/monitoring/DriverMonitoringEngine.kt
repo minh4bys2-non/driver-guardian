@@ -12,9 +12,17 @@ import com.example.driverguardian.ai.monitoring.camera.RgbaFramePacket
 import com.example.driverguardian.ai.monitoring.model.MonitoringDiagnostics
 import com.example.driverguardian.ai.monitoring.model.MonitoringRuntimeState
 import com.example.driverguardian.ai.monitoring.model.MonitoringSnapshot
+import com.example.driverguardian.ai.monitoring.model.NeuralRuntimeState
 import com.example.driverguardian.ai.monitoring.time.CameraTimestampSource
+import com.example.driverguardian.ai.neural.AiModelHealthSnapshot
+import com.example.driverguardian.ai.neural.AiModelHealthStatus
+import com.example.driverguardian.ai.neural.DrowsinessInferenceEngine
+import com.example.driverguardian.ai.neural.NeuralBranchConfig
 import com.example.driverguardian.ai.neural.NeuralClassifier
-import com.example.driverguardian.ai.neural.OnnxNeuralClassifier
+import com.example.driverguardian.ai.neural.OnnxDrowsinessInferenceEngine
+import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +47,7 @@ interface MonitoringEngineControl : AutoCloseable {
     fun startSession(sessionId: Int)
     fun updatePermission(permission: CameraPermissionState)
     fun attachCamera(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) = Unit
+    fun detachCamera(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) = Unit
     fun setBalanceBrightness(enabled: Boolean) = Unit
     fun stopSession()
 }
@@ -58,7 +67,13 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
 
     private var cameraSource: CameraXFrameSource? = null
     private var faceLandmarker: FaceLandmarkerClient? = null
-    private var neuralClassifier: NeuralClassifier? = null
+    @Volatile private var neuralClassifier: DrowsinessInferenceEngine? = null
+    @Volatile private var onnxEngine: OnnxDrowsinessInferenceEngine? = null
+    private val onnxLock = Any()
+    private val isClosed = AtomicBoolean(false)
+    private val sessionTokenCounter = AtomicLong(0L)
+    private val activeSessionGeneration = AtomicLong(0L)
+    private val failedLoadGeneration = AtomicLong(-1L)
     private var lifecycleOwner: LifecycleOwner? = null
     private var surfaceProvider: Preview.SurfaceProvider? = null
     private var permission = CameraPermissionState.UNKNOWN
@@ -99,14 +114,34 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
     }
 
     private fun startBackgroundWorkers() {
-        // Thread 2 (`HeavyComputeWorker`): loads ONNX model once and consumes 1Hz evaluation requests
+        // Thread 2 (`HeavyComputeWorker`): consumes 1Hz evaluation requests; ONNX is loaded lazily on startSession().
         heavyWorkerJob = heavyWorkerScope.launch {
-            ensureNeuralClassifierLoaded()
             for (request in heavyEvalChannel) {
+                if (isClosed.get()) break
+                if (request.generation != activeSessionGeneration.get()) continue
                 isHeavyWorkerBusy.set(true)
                 try {
-                    val classifier = ensureNeuralClassifierLoaded()
-                    coordinator.runHeavyEvaluation(request, classifier)
+                    val classifier = ensureNeuralClassifierLoaded(expectedGeneration = request.generation)
+                    if (request.generation == activeSessionGeneration.get()) {
+                        coordinator.runHeavyEvaluation(request, classifier)
+                        val health = classifier?.health?.value
+                        if (health != null && request.generation == activeSessionGeneration.get()) {
+                            val mapped = when (health.status) {
+                                AiModelHealthStatus.NOT_INITIALIZED -> NeuralRuntimeState.NOT_INITIALIZED
+                                AiModelHealthStatus.LOADING -> NeuralRuntimeState.LOADING
+                                AiModelHealthStatus.READY -> NeuralRuntimeState.READY
+                                AiModelHealthStatus.TIMEOUT -> NeuralRuntimeState.TIMEOUT
+                                AiModelHealthStatus.UNAVAILABLE -> NeuralRuntimeState.UNAVAILABLE
+                                AiModelHealthStatus.ERROR -> NeuralRuntimeState.ERROR
+                            }
+                            coordinator.reportNeuralState(
+                                state = mapped,
+                                generation = request.generation,
+                                modelVariant = health.metadata.modelVariant,
+                                errorMessage = health.lastErrorMessage,
+                            )
+                        }
+                    }
                 } catch (error: Throwable) {
                     ThreadDebugLogger.logHeavyWorker(
                         "Heavy evaluation failed: ${error.message ?: error.javaClass.simpleName}",
@@ -137,19 +172,81 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
         }
     }
 
-    private fun ensureNeuralClassifierLoaded(): NeuralClassifier? {
-        neuralClassifier?.let { return it }
-        return runCatching {
-            OnnxNeuralClassifier.createFromAssets(context).also { loaded ->
-                neuralClassifier = loaded
-                coordinator.reportOnnxModelVariant(loaded.modelVariant)
-                ThreadDebugLogger.infoHeavyWorker("ONNX classifier ready on Thread 2: variant=${loaded.modelVariant}")
+    private fun ensureNeuralClassifierLoaded(expectedGeneration: Long? = null): DrowsinessInferenceEngine? {
+        if (isClosed.get()) return null
+        if (expectedGeneration != null && expectedGeneration != activeSessionGeneration.get()) return null
+        if (expectedGeneration != null && failedLoadGeneration.get() == expectedGeneration) return null
+        neuralClassifier?.let { existing ->
+            val h = existing.health.value
+            val mapped = when (h.status) {
+                AiModelHealthStatus.TIMEOUT -> NeuralRuntimeState.TIMEOUT
+                AiModelHealthStatus.ERROR -> NeuralRuntimeState.ERROR
+                AiModelHealthStatus.UNAVAILABLE -> NeuralRuntimeState.UNAVAILABLE
+                else -> NeuralRuntimeState.READY
             }
-        }.onFailure { error ->
-            ThreadDebugLogger.logHeavyWorker(
-                "ONNX classifier initialization failed: ${error.message ?: error.javaClass.simpleName}",
+            coordinator.reportNeuralState(
+                state = mapped,
+                generation = expectedGeneration,
+                modelVariant = existing.modelVariant,
+                errorMessage = h.lastErrorMessage,
             )
-        }.getOrNull()
+            return existing
+        }
+        synchronized(onnxLock) {
+            if (isClosed.get()) return null
+            if (expectedGeneration != null && expectedGeneration != activeSessionGeneration.get()) return null
+            if (expectedGeneration != null && failedLoadGeneration.get() == expectedGeneration) return null
+            neuralClassifier?.let { existing ->
+                return existing
+            }
+            coordinator.reportNeuralState(
+                state = NeuralRuntimeState.LOADING,
+                generation = expectedGeneration,
+            )
+            val engine = OnnxDrowsinessInferenceEngine.fromAssets(context, NeuralBranchConfig.DEFAULT)
+            val ok = engine.initialize()
+            val health = engine.health.value
+            if (ok) {
+                if (isClosed.get()) {
+                    runCatching { engine.close() }
+                    return null
+                }
+                onnxEngine = engine
+                neuralClassifier = engine
+                failedLoadGeneration.set(-1L)
+                if (expectedGeneration == null || expectedGeneration == activeSessionGeneration.get()) {
+                    coordinator.reportNeuralState(
+                        state = NeuralRuntimeState.READY,
+                        generation = expectedGeneration,
+                        modelVariant = engine.modelVariant,
+                    )
+                }
+                ThreadDebugLogger.infoHeavyWorker("ONNX black-box engine ready on Thread 2: variant=${engine.modelVariant}")
+                return engine
+            } else {
+                runCatching { engine.close() }
+                if (expectedGeneration != null) {
+                    failedLoadGeneration.set(expectedGeneration)
+                }
+                val state = when (health.status) {
+                    AiModelHealthStatus.UNAVAILABLE -> NeuralRuntimeState.UNAVAILABLE
+                    AiModelHealthStatus.TIMEOUT -> NeuralRuntimeState.TIMEOUT
+                    else -> NeuralRuntimeState.ERROR
+                }
+                val message = health.lastErrorMessage ?: "ONNX initialization failed"
+                if (expectedGeneration == null || expectedGeneration == activeSessionGeneration.get()) {
+                    coordinator.reportNeuralState(
+                        state = state,
+                        generation = expectedGeneration,
+                        errorMessage = message,
+                    )
+                }
+                ThreadDebugLogger.logHeavyWorker(
+                    "ONNX black-box engine initialization failed ($state): $message",
+                )
+                return null
+            }
+        }
     }
 
     override fun setBalanceBrightness(enabled: Boolean) {
@@ -160,15 +257,25 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
     }
 
     override fun startSession(sessionId: Int) {
+        if (isClosed.get()) return
         if (activeSessionId == sessionId) return
         if (activeSessionId != null) stopSession()
         activeSessionId = sessionId
-        heavyWorkerScope.launch {
-            neuralClassifier?.resetCache()
-        }
-        coordinator.startSession(sessionId.toLong())
+        // Strictly monotonic token prevents stale callbacks colliding when restarting the same sessionId.
+        val generation = sessionTokenCounter.incrementAndGet()
+        activeSessionGeneration.set(generation)
+        failedLoadGeneration.set(-1L)
+        coordinator.startSession(generation)
         coordinator.reportBalanceBrightness(_balanceBrightnessEnabled.value)
         coordinator.updateCameraPermission(permission == CameraPermissionState.GRANTED)
+        // Lazy-load ONNX on Thread 2 only when a monitoring session starts (never on MainActivity launch)
+        heavyWorkerScope.launch {
+            if (isClosed.get() || activeSessionGeneration.get() != generation) return@launch
+            val classifier = ensureNeuralClassifierLoaded(expectedGeneration = generation)
+            if (activeSessionGeneration.get() == generation) {
+                classifier?.resetCache()
+            }
+        }
         bindCameraIfReady()
     }
 
@@ -185,8 +292,18 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
         bindCameraIfReady()
     }
 
+    override fun detachCamera(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+        // Disposal from an old composition must not detach a newer preview after recreation.
+        if (this.lifecycleOwner !== lifecycleOwner || this.surfaceProvider !== surfaceProvider) return
+        cameraSource?.stop()
+        this.lifecycleOwner = null
+        this.surfaceProvider = null
+    }
+
     private fun bindCameraIfReady() {
         val sessionId = activeSessionId ?: return
+        val generation = activeSessionGeneration.get()
+        if (generation == 0L) return
         val owner = lifecycleOwner ?: return
         val surface = surfaceProvider ?: return
         if (permission != CameraPermissionState.GRANTED) return
@@ -213,10 +330,10 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
                     source.setBalanceBrightness(_balanceBrightnessEnabled.value)
                 }
             }
-            cameraSource!!.start(owner, surface, sessionId.toLong())
+            cameraSource!!.start(owner, surface, generation)
         } catch (error: Exception) {
             coordinator.reportCameraError(
-                sessionId.toLong(),
+                generation,
                 error.message ?: "Monitoring camera initialization failed",
             )
         }
@@ -247,6 +364,7 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
 
     override fun stopSession() {
         if (activeSessionId == null) return
+        activeSessionGeneration.set(0L)
         cameraSource?.stop()
         inFlightPacketRef.set(null)
         coordinator.stopSession()
@@ -254,6 +372,7 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
     }
 
     override fun close() {
+        if (!isClosed.compareAndSet(false, true)) return
         stopSession()
         physicalConsumerJob?.cancel()
         heavyWorkerJob?.cancel()
@@ -263,8 +382,10 @@ class DriverMonitoringEngine(private val context: Context) : MonitoringEngineCon
         cameraSource = null
         faceLandmarker?.close()
         faceLandmarker = null
-        runCatching { neuralClassifier?.close() }
-        neuralClassifier = null
+        synchronized(onnxLock) {
+            runCatching { neuralClassifier?.close() }
+            neuralClassifier = null
+        }
         physicalScope.cancel()
         heavyWorkerScope.cancel()
         physicalExecutor.shutdownNow()

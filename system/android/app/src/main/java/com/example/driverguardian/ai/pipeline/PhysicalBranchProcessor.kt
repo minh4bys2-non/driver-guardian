@@ -285,7 +285,9 @@ class PhysicalBranchProcessor(
             headMotionResolutionHz = motionResult.headMotionResolutionHz,
             headMotionObservedSec = motionResult.headMotionObservedSec,
             windowSec = config.windowSec,
-            hmmJustInitialized = hmmJustInitialized
+            hmmJustInitialized = hmmJustInitialized,
+            eyeCalibrationSamples = eyeResult.calibrationSamples,
+            eyeCalibrationSamplesRequired = eyeResult.calibrationSamplesRequired,
         )
     }
 

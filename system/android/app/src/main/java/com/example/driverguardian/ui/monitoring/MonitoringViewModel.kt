@@ -7,7 +7,10 @@ import com.example.driverguardian.ai.monitoring.CameraPermissionState
 import com.example.driverguardian.ai.monitoring.MonitoringEngineControl
 import com.example.driverguardian.ai.monitoring.ThreadDebugLogger
 
-class MonitoringViewModel(private val engine: MonitoringEngineControl) : ViewModel() {
+class MonitoringViewModel(
+    private val engine: MonitoringEngineControl,
+    private val monotonicNanos: () -> Long = System::nanoTime,
+) : ViewModel() {
     val snapshot = engine.snapshot
     val runtimeState = engine.runtimeState
     val diagnostics = engine.diagnostics
@@ -15,11 +18,20 @@ class MonitoringViewModel(private val engine: MonitoringEngineControl) : ViewMod
 
     private var activeSessionId: Int? = null
     private var permission = CameraPermissionState.UNKNOWN
+    private var startedNanos: Long? = null
+    private var initialSeconds: Long = 0L
 
-    fun startSession(sessionId: Int) {
+    fun elapsedSeconds(): Long {
+        val started = startedNanos ?: return initialSeconds
+        return initialSeconds + ((monotonicNanos() - started) / 1_000_000_000L).coerceAtLeast(0L)
+    }
+
+    fun startSession(sessionId: Int, durationSeconds: Int = 0) {
         if (activeSessionId == sessionId) return
         if (activeSessionId != null) engine.stopSession()
         activeSessionId = sessionId
+        startedNanos = monotonicNanos()
+        initialSeconds = durationSeconds.coerceAtLeast(0).toLong()
         permission = CameraPermissionState.UNKNOWN
         ThreadDebugLogger.infoUi("MonitoringViewModel.startSession(sessionId=$sessionId)")
         engine.startSession(sessionId)
@@ -36,6 +48,10 @@ class MonitoringViewModel(private val engine: MonitoringEngineControl) : ViewMod
         engine.attachCamera(lifecycleOwner, surfaceProvider)
     }
 
+    fun detachCamera(lifecycleOwner: LifecycleOwner, surfaceProvider: Preview.SurfaceProvider) {
+        engine.detachCamera(lifecycleOwner, surfaceProvider)
+    }
+
     fun setBalanceBrightness(enabled: Boolean) {
         ThreadDebugLogger.infoUi("MonitoringViewModel.setBalanceBrightness(enabled=$enabled)")
         engine.setBalanceBrightness(enabled)
@@ -46,6 +62,7 @@ class MonitoringViewModel(private val engine: MonitoringEngineControl) : ViewMod
         ThreadDebugLogger.infoUi("MonitoringViewModel.stopSession(sessionId=$activeSessionId)")
         engine.stopSession()
         activeSessionId = null
+        startedNanos = null
     }
 
     override fun onCleared() {

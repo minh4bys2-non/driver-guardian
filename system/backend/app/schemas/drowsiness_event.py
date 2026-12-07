@@ -24,6 +24,12 @@ class DrowsinessEventCreate(BaseModel):
         ge=0,
     )
 
+    client_event_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+    )
+
     @model_validator(mode="after")
     def validate_state_and_level(self):
         expected_level = {
@@ -56,3 +62,4 @@ class DrowsinessEventResponse(BaseModel):
     duration_ms: int | None = None
     acknowledged: str
     sync_status: str
+    client_event_id: str | None = None

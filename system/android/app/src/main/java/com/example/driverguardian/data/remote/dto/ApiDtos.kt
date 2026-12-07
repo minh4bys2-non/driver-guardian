@@ -85,7 +85,8 @@ data class DrowsinessEventCreateDto(
     @SerializedName("driver_state") val driverState: String,
     @SerializedName("alert_level") val alertLevel: Int,
     @SerializedName("confidence") val confidence: Double?,
-    @SerializedName("duration_ms") val durationMs: Int?
+    @SerializedName("duration_ms") val durationMs: Int?,
+    @SerializedName("client_event_id") val clientEventId: String? = null
 )
 
 data class DrowsinessEventResponseDto(

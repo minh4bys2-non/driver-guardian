@@ -31,8 +31,24 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // Keep 64-bit ABIs for real phones (arm64-v8a) and Android Emulator (x86_64);
+            // removes legacy 32-bit native libs to significantly reduce APK size.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
         buildConfigField("String", "API_BASE_URL", driverGuardianApiBaseUrlLiteral)
         buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", googleServerClientIdLiteral)
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "ENABLE_DEMO_BYPASS", "true")
+        }
+        release {
+            isMinifyEnabled = false
+            buildConfigField("boolean", "ENABLE_DEMO_BYPASS", "false")
+        }
     }
 
     buildFeatures {
@@ -93,5 +109,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.30.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

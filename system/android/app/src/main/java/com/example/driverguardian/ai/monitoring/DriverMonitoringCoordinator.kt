@@ -11,6 +11,7 @@ import com.example.driverguardian.ai.monitoring.model.FaceRuntimeState
 import com.example.driverguardian.ai.monitoring.model.MonitoringDiagnostics
 import com.example.driverguardian.ai.monitoring.model.MonitoringRuntimeState
 import com.example.driverguardian.ai.monitoring.model.MonitoringSnapshot
+import com.example.driverguardian.ai.monitoring.model.NeuralRuntimeState
 import com.example.driverguardian.ai.monitoring.model.SensorRuntimeState
 import com.example.driverguardian.ai.monitoring.sync.DeviceMotionHistory
 import com.example.driverguardian.ai.monitoring.sync.MonitoringSyncConfig
@@ -19,6 +20,7 @@ import com.example.driverguardian.ai.monitoring.time.MonitoringTimebaseNormalize
 import com.example.driverguardian.ai.neural.NeuralBuffer
 import com.example.driverguardian.ai.neural.NeuralClassifier
 import com.example.driverguardian.ai.neural.NeuralWindowSnapshot
+import com.example.driverguardian.ai.physical.PhysicalConfig
 import com.example.driverguardian.ai.physical.model.LandmarkPoint
 import com.example.driverguardian.ai.physical.model.PhysicalMetrics
 import com.example.driverguardian.ai.physical.temporal.PitchSamplesSnapshot
@@ -63,6 +65,7 @@ class DriverMonitoringCoordinator(
     private var lastSensorTimestampSec: Double? = null
     private var nextEvaluationSec: Double = 0.0
     private var physicalFrameCounter: Long = 0L
+    private var lastPerclosDebugState: String? = null
     private var latestWindowEvaluation: WindowEvaluationSnapshot? = null
 
     val snapshot: StateFlow<MonitoringSnapshot?> = _snapshot.asStateFlow()
@@ -81,12 +84,14 @@ class DriverMonitoringCoordinator(
         lastSensorTimestampSec = null
         nextEvaluationSec = 0.0
         physicalFrameCounter = 0L
+        lastPerclosDebugState = null
         latestWindowEvaluation = null
         _snapshot.value = null
         _diagnostics.value = MonitoringDiagnostics(
             cameraTimestampSource = _diagnostics.value.cameraTimestampSource,
             activeDelegate = _diagnostics.value.activeDelegate,
             onnxModelVariant = _diagnostics.value.onnxModelVariant,
+            onnxErrorMessage = _diagnostics.value.onnxErrorMessage,
             balanceBrightnessEnabled = _diagnostics.value.balanceBrightnessEnabled,
         )
         _runtimeState.value = MonitoringRuntimeState(
@@ -95,6 +100,7 @@ class DriverMonitoringCoordinator(
             // Device motion is optional and is not part of the production camera pipeline.
             // It transitions out of IDLE only if an optional source supplies samples.
             sensor = SensorRuntimeState.IDLE,
+            neural = _runtimeState.value.neural,
         )
         updateTimebaseDiagnostics()
         ThreadDebugLogger.infoPhysical("Session started (generation=$generation): physical, neuralBuffer, and timebase reset")
@@ -103,7 +109,7 @@ class DriverMonitoringCoordinator(
     @Synchronized fun stopSession() {
         val stoppedGen = activeGeneration
         activeGeneration = null
-        _runtimeState.value = MonitoringRuntimeState()
+        _runtimeState.value = MonitoringRuntimeState(neural = _runtimeState.value.neural)
         ThreadDebugLogger.infoPhysical("Session stopped (generation=$stoppedGen)")
     }
 
@@ -138,8 +144,33 @@ class DriverMonitoringCoordinator(
         _diagnostics.value = _diagnostics.value.copy(activeDelegate = delegateName)
     }
 
+    @Synchronized fun reportNeuralState(
+        state: NeuralRuntimeState,
+        generation: Long? = null,
+        modelVariant: String? = null,
+        errorMessage: String? = null,
+    ) {
+        if (generation != null && generation != activeGeneration) return
+        _runtimeState.value = _runtimeState.value.copy(neural = state)
+        _diagnostics.value = _diagnostics.value.copy(
+            onnxModelVariant = when (state) {
+                NeuralRuntimeState.READY -> modelVariant ?: _diagnostics.value.onnxModelVariant
+                NeuralRuntimeState.ERROR, NeuralRuntimeState.UNAVAILABLE -> null
+                else -> _diagnostics.value.onnxModelVariant
+            },
+            onnxErrorMessage = when (state) {
+                NeuralRuntimeState.READY, NeuralRuntimeState.LOADING, NeuralRuntimeState.NOT_INITIALIZED -> null
+                NeuralRuntimeState.TIMEOUT, NeuralRuntimeState.ERROR, NeuralRuntimeState.UNAVAILABLE -> errorMessage
+            },
+        )
+    }
+
     @Synchronized fun reportOnnxModelVariant(modelVariant: String) {
-        _diagnostics.value = _diagnostics.value.copy(onnxModelVariant = modelVariant)
+        reportNeuralState(state = NeuralRuntimeState.READY, modelVariant = modelVariant)
+    }
+
+    @Synchronized fun reportOnnxLoadError(message: String) {
+        reportNeuralState(state = NeuralRuntimeState.ERROR, errorMessage = message)
     }
 
     @Synchronized fun reportBalanceBrightness(enabled: Boolean) {
@@ -421,11 +452,27 @@ class DriverMonitoringCoordinator(
         )
         _diagnostics.value = _diagnostics.value.copy(
             cameraFps = cameraDeltaSec?.takeIf { it > 0.0 }?.let { 1.0 / it },
+            cameraGapSec = cameraDeltaSec,
             inferenceMs = inferenceMs,
             physicalProcessingMs = processingMs,
             ingestMs = ingestLatencyMs ?: _diagnostics.value.ingestMs,
             letterboxMs = letterboxMs ?: _diagnostics.value.letterboxMs,
         )
+        val perclosState = when {
+            !physical.faceDetected -> "NO_FACE"
+            !physical.eyeReady -> "CALIBRATING"
+            physical.perclosPct == null && (cameraDeltaSec ?: 0.0) > PhysicalConfig.DEFAULT_MAX_GAP_SEC -> "GAP_TOO_LARGE"
+            physical.perclosPct == null -> "NO_CONTINUOUS_WINDOW"
+            else -> "VALID"
+        }
+        if (perclosState != lastPerclosDebugState) {
+            ThreadDebugLogger.logPhysical(
+                "PERCLOS state=$perclosState calibration=${physical.eyeCalibrationSamples}/" +
+                    "${physical.eyeCalibrationSamplesRequired} gapSec=$cameraDeltaSec " +
+                    "observedSec=${physical.eyeObservedSec} value=${physical.perclosPct}",
+            )
+            lastPerclosDebugState = perclosState
+        }
         updateTimebaseDiagnostics()
     }
 

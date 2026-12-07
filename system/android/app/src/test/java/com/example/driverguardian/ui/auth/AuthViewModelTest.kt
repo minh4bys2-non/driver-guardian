@@ -40,10 +40,14 @@ class AuthViewModelTest {
         )
         var restoreResult: RepositoryResult<UserProfile?> = RepositoryResult.Success(null)
         var logoutCallCount = 0
+        var restoreCallCount = 0
 
         override suspend fun loginWithGoogle(idToken: String): RepositoryResult<UserProfile> = loginResult
 
-        override suspend fun restoreSession(): RepositoryResult<UserProfile?> = restoreResult
+        override suspend fun restoreSession(): RepositoryResult<UserProfile?> {
+            restoreCallCount++
+            return restoreResult
+        }
 
         override suspend fun createDriverProfile(
             fullName: String,
@@ -69,6 +73,19 @@ class AuthViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `activity recreation does not restore authentication twice`() = runTest {
+        fakeRepository.restoreResult = RepositoryResult.Success(linkedUser)
+        viewModel.restoreSession()
+        advanceUntilIdle()
+        fakeRepository.restoreResult = RepositoryResult.Error("Offline after rotation")
+        viewModel.restoreSession()
+        advanceUntilIdle()
+
+        assertEquals(1, fakeRepository.restoreCallCount)
+        assertEquals(AuthUiState.Authenticated(linkedUser), viewModel.uiState.value)
     }
 
     @Test

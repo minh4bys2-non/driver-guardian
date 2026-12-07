@@ -27,4 +27,18 @@ class CameraGeometryTest {
         assertTrue(output[0].x < output[1].x)
     }
 
+    @Test fun mediaPipeRotationUsesUprightDimensionsWithoutApplyingRotationTwice() {
+        // ImageProcessingOptions performs the only pixel rotation. Landmarks are then scaled
+        // directly in the resulting upright coordinate system.
+        val (uprightWidth, uprightHeight) = CameraFrameGeometry.rotatedSize(640, 480, 90)
+        val output = MediaPipeLandmarkAdapter.toPixelLandmarks(
+            listOf(NormalizedLandmark.create(0.20f, 0.30f, 0f)),
+            uprightWidth,
+            uprightHeight,
+        ).single()
+
+        assertEquals(96f, output.x, 0.001f)
+        assertEquals(192f, output.y, 0.001f)
+    }
+
 }

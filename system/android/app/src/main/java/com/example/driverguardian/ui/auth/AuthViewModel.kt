@@ -3,6 +3,7 @@ package com.example.driverguardian.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.driverguardian.BuildConfig
 import com.example.driverguardian.data.auth.AuthState
 import com.example.driverguardian.data.repository.AuthRepository
 import com.example.driverguardian.data.repository.RepositoryResult
@@ -43,7 +44,12 @@ class AuthViewModel(
         }
     }
 
+    private var restorationStarted = false
+
     fun restoreSession() {
+        // Activity recreation retains this ViewModel; do not repeat restoration on rotation.
+        if (restorationStarted) return
+        restorationStarted = true
         viewModelScope.launch {
             _uiState.value = AuthUiState.Loading
             when (val result = authRepository.restoreSession()) {
@@ -93,6 +99,9 @@ class AuthViewModel(
     }
 
     fun bypassLogin() {
+        check(BuildConfig.ENABLE_DEMO_BYPASS) {
+            "Demo login bypass is disabled in Release builds."
+        }
         val mockUser = UserProfile(
             userId = 1,
             email = "demo.driver@driverguardian.com",

@@ -57,6 +57,15 @@ interface DriverGuardianRepository {
         confidence: Double?,
         durationMs: Int?
     ): RepositoryResult<DrowsinessEvent>
+
+    suspend fun createEvent(
+        sessionId: Int,
+        driverState: String,
+        alertLevel: Int,
+        confidence: Double?,
+        durationMs: Int?,
+        clientEventId: String?
+    ): RepositoryResult<DrowsinessEvent> = createEvent(sessionId, driverState, alertLevel, confidence, durationMs)
 }
 
 class NetworkDriverGuardianRepository(
@@ -133,8 +142,17 @@ class NetworkDriverGuardianRepository(
         alertLevel: Int,
         confidence: Double?,
         durationMs: Int?
+    ) = createEvent(sessionId, driverState, alertLevel, confidence, durationMs, clientEventId = null)
+
+    override suspend fun createEvent(
+        sessionId: Int,
+        driverState: String,
+        alertLevel: Int,
+        confidence: Double?,
+        durationMs: Int?,
+        clientEventId: String?
     ) = request {
-        api.createEvent(DrowsinessEventCreateDto(sessionId, driverState, alertLevel, confidence, durationMs)).toDomain()
+        api.createEvent(DrowsinessEventCreateDto(sessionId, driverState, alertLevel, confidence, durationMs, clientEventId)).toDomain()
     }
 
     private suspend fun <T> request(

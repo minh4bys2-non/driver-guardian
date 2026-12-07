@@ -3,8 +3,18 @@ package com.example.driverguardian.ui.session
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.driverguardian.BuildConfig
+import com.example.driverguardian.ai.alert.ActiveAlertUiState
+import com.example.driverguardian.ai.alert.AlertNotifier
+import com.example.driverguardian.ai.alert.AlertPlaybackStatus
+import com.example.driverguardian.ai.alert.DrowsinessAlertCoordinator
+import com.example.driverguardian.ai.alert.PendingDrowsinessEvent
+import com.example.driverguardian.ai.fusion.PipelineStatus
 import com.example.driverguardian.data.repository.DriverGuardianRepository
 import com.example.driverguardian.data.repository.RepositoryResult
+import com.example.driverguardian.data.settings.AlertPreferencesStore
+import com.example.driverguardian.data.settings.AlertSettings
+import com.example.driverguardian.data.settings.OfflineAlertQueueStorage
 import com.example.driverguardian.domain.model.DriverSummary
 import com.example.driverguardian.domain.model.DrivingSession
 import com.example.driverguardian.domain.model.ModelVersion
@@ -16,10 +26,17 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class DrivingSessionViewModel(
-    private val repository: DriverGuardianRepository
+    private val repository: DriverGuardianRepository,
+    offlineQueueStorage: OfflineAlertQueueStorage? = null,
+    private val alertNotifier: AlertNotifier? = null,
+    private val alertPreferencesStore: AlertPreferencesStore? = null,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(DrivingSessionUiState())
     val uiState: StateFlow<DrivingSessionUiState> = mutableUiState.asStateFlow()
+    val alertCoordinator: DrowsinessAlertCoordinator = DrowsinessAlertCoordinator(storage = offlineQueueStorage)
+    val alertUiState: StateFlow<ActiveAlertUiState> = alertCoordinator.state
+    private val fallbackPlaybackStatus = MutableStateFlow(AlertPlaybackStatus())
+    val alertPlaybackStatus: StateFlow<AlertPlaybackStatus> = alertNotifier?.playbackStatus ?: fallbackPlaybackStatus
     private var currentAuthDriver: DriverSummary? = null
 
     init {
@@ -85,6 +102,9 @@ class DrivingSessionViewModel(
                 selectedDriverId = preselectedDriverId,
                 selectedVehicleId = preselectedVehicleId
             )
+            if (loadState == LoadState.Success) {
+                flushOfflineEvents()
+            }
         }
     }
 
@@ -182,11 +202,120 @@ class DrivingSessionViewModel(
         }
     }
 
+    fun onMonitoringEvaluation(status: PipelineStatus, confidence: Double?, durationMs: Int?): PendingDrowsinessEvent? {
+        val session = mutableUiState.value.activeSession ?: return null
+        if (session.status != "ACTIVE") return null
+        val triggered = alertCoordinator.onPipelineEvaluation(
+            status = status,
+            sessionId = session.id,
+            confidence = confidence,
+            durationMs = durationMs,
+            ownerDriverId = session.driverId,
+        ) ?: return null
+        startPersistentAlertHardware()
+        dispatchAlertEventToBackend(triggered)
+        return triggered
+    }
+
+    fun injectDebugDrowsyAlert(): PendingDrowsinessEvent? {
+        if (!BuildConfig.DEBUG) return null
+        val session = mutableUiState.value.activeSession ?: return null
+        val triggered = alertCoordinator.injectTestDrowsyEvent(
+            sessionId = session.id,
+            ownerDriverId = session.driverId,
+        ) ?: return null
+        startPersistentAlertHardware()
+        dispatchAlertEventToBackend(triggered)
+        return triggered
+    }
+
+    private fun startPersistentAlertHardware() {
+        val settings = alertPreferencesStore?.load() ?: AlertSettings()
+        alertNotifier?.triggerAlert(
+            soundEnabled = settings.soundEnabled,
+            volumeFraction = settings.volume,
+            vibrationEnabled = settings.vibrationEnabled,
+        )
+    }
+
+    fun stopPersistentAlertHardware() {
+        alertNotifier?.stopAlert()
+    }
+
+    private fun dispatchAlertEventToBackend(event: PendingDrowsinessEvent) {
+        if (!alertCoordinator.tryBeginSync(event.localId)) return
+        viewModelScope.launch {
+            try {
+                when (val result = repository.createEvent(
+                    sessionId = event.sessionId,
+                    driverState = DriverState.Danger.wireValue,
+                    alertLevel = DriverState.Danger.alertLevel,
+                    confidence = event.confidence,
+                    durationMs = event.durationMs,
+                    clientEventId = event.localId,
+                )) {
+                    is RepositoryResult.Success -> {
+                        val needsDeferredAck = alertCoordinator.markEventSynced(event.localId, result.value.id)
+                        mutableUiState.update { state ->
+                            if (state.activeSession?.id != event.sessionId) state else {
+                                val active = requireNotNull(state.activeSession)
+                                state.copy(
+                                    activeSession = active.copy(totalAlerts = active.totalAlerts + 1),
+                                    lastEvent = result.value,
+                                    eventSubmissionState = EventSubmissionState.Success(result.value),
+                                )
+                            }
+                        }
+                        if (needsDeferredAck) {
+                            repository.acknowledgeEvent(result.value.id)
+                        }
+                    }
+                    is RepositoryResult.Error -> {
+                        if (result.statusCode == 404 || result.statusCode == 403 || result.statusCode == 409) {
+                            // Session already completed or unauthorized: stop retrying to avoid infinite loop
+                            alertCoordinator.markEventPermanentlyFailed(event, result.message)
+                        } else {
+                            // Local alarm remains active; queue event offline with persistence for bounded retry
+                            alertCoordinator.enqueueOfflineEvent(event, result.message)
+                        }
+                    }
+                }
+            } finally {
+                alertCoordinator.finishSync(event.localId)
+            }
+        }
+    }
+
+    fun flushOfflineEvents() {
+        val activeDriverId = currentAuthDriver?.driverId ?: mutableUiState.value.selectedDriverId
+        val retryable = alertCoordinator.getRetryableOfflineEvents(currentDriverId = activeDriverId)
+        if (retryable.isEmpty()) return
+        retryable.forEach { dispatchAlertEventToBackend(it) }
+    }
+
+    fun muteActiveAlert() {
+        alertCoordinator.muteCurrentAlert()
+    }
+
+    fun acknowledgeActiveAlert() {
+        // Immediately stop persistent voice/siren/vibration loop on acknowledgement
+        alertNotifier?.stopAlert()
+        alertCoordinator.acknowledgeCurrentAlert()
+        if (mutableUiState.value.lastEvent != null) {
+            acknowledgeLastEvent()
+        } else {
+            // Offline/local-only alert acknowledged without blocking on backend
+            mutableUiState.update { it.copy(acknowledgementState = AcknowledgementState.Success) }
+        }
+    }
+
     fun submitDangerEvent(confidence: Double?, durationMs: Int?) {
         submitEvent(DriverState.Danger, confidence, durationMs)
     }
 
     fun finishSession() {
+        alertNotifier?.stopAlert()
+        alertCoordinator.resetForNewSession()
         val currentState = mutableUiState.value
         val session = currentState.activeSession
         if (session == null) {
@@ -322,6 +451,9 @@ class DrivingSessionViewModel(
     }
 
     fun setupBypassPreparation() {
+        check(BuildConfig.ENABLE_DEMO_BYPASS) {
+            "Demo session bypass is disabled in Release builds."
+        }
         val mockVehicles = listOf(
             Vehicle(
                 id = 1,
@@ -356,7 +488,11 @@ class DrivingSessionViewModel(
     }
 
     fun startBypassSession() {
+        check(BuildConfig.ENABLE_DEMO_BYPASS) {
+            "Demo session bypass is disabled in Release builds."
+        }
         setupBypassPreparation()
+        alertCoordinator.resetForNewSession()
         val state = mutableUiState.value
         val driverId = state.selectedDriverId ?: 1
         val vehicleId = state.selectedVehicleId ?: 1
@@ -379,14 +515,21 @@ class DrivingSessionViewModel(
             )
         }
     }
+    override fun onCleared() {
+        super.onCleared()
+        alertNotifier?.close()
+    }
 }
 
 class DrivingSessionViewModelFactory(
-    private val repository: DriverGuardianRepository
+    private val repository: DriverGuardianRepository,
+    private val offlineQueueStorage: OfflineAlertQueueStorage? = null,
+    private val alertNotifier: AlertNotifier? = null,
+    private val alertPreferencesStore: AlertPreferencesStore? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         require(modelClass.isAssignableFrom(DrivingSessionViewModel::class.java))
-        return DrivingSessionViewModel(repository) as T
+        return DrivingSessionViewModel(repository, offlineQueueStorage, alertNotifier, alertPreferencesStore) as T
     }
 }

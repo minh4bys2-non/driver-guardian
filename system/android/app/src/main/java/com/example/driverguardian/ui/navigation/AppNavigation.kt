@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -45,6 +46,7 @@ import com.example.driverguardian.data.remote.ApiClient
 import com.example.driverguardian.data.repository.AuthRepository
 import com.example.driverguardian.data.repository.NetworkAuthRepository
 import com.example.driverguardian.data.repository.NetworkDriverGuardianRepository
+import com.example.driverguardian.data.settings.SharedPreferencesOfflineAlertQueueStorage
 import com.example.driverguardian.domain.model.UserProfile
 import com.example.driverguardian.ui.auth.AuthUiState
 import com.example.driverguardian.ui.auth.AuthViewModel
@@ -52,6 +54,9 @@ import com.example.driverguardian.ui.auth.AuthViewModelFactory
 import com.example.driverguardian.ui.components.AppSidebar
 import com.example.driverguardian.ui.history.TripHistoryViewModel
 import com.example.driverguardian.ui.history.TripHistoryViewModelFactory
+import com.example.driverguardian.ui.insights.DriverInsightsUiState
+import com.example.driverguardian.ui.insights.DriverInsightsViewModel
+import com.example.driverguardian.ui.insights.DriverInsightsViewModelFactory
 import com.example.driverguardian.ui.monitoring.MonitoringViewModel
 import com.example.driverguardian.ui.monitoring.MonitoringViewModelFactory
 import com.example.driverguardian.ui.screens.alerts.AlertHistoryScreen
@@ -92,11 +97,23 @@ fun DriverGuardianApp() {
     val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
 
     val repository = remember { NetworkDriverGuardianRepository(api) }
+    val offlineQueueStorage = remember { SharedPreferencesOfflineAlertQueueStorage(context) }
+    val alertPrefsStore = remember { com.example.driverguardian.data.settings.AlertPreferencesStore(context) }
     val sessionViewModel: DrivingSessionViewModel = viewModel(
-        factory = remember { DrivingSessionViewModelFactory(repository) }
+        factory = remember {
+            DrivingSessionViewModelFactory(
+                repository = repository,
+                offlineQueueStorage = offlineQueueStorage,
+                alertNotifier = com.example.driverguardian.ai.alert.AndroidAlertNotifier(context),
+                alertPreferencesStore = alertPrefsStore,
+            )
+        }
     )
     val historyViewModel: TripHistoryViewModel = viewModel(
         factory = remember { TripHistoryViewModelFactory(repository) }
+    )
+    val insightsViewModel: DriverInsightsViewModel = viewModel(
+        factory = remember { DriverInsightsViewModelFactory(repository) }
     )
     val monitoringViewModel: MonitoringViewModel = viewModel(
         factory = remember { MonitoringViewModelFactory(context) }
@@ -104,11 +121,13 @@ fun DriverGuardianApp() {
 
     val sessionUiState by sessionViewModel.uiState.collectAsStateWithLifecycle()
     val historyUiState by historyViewModel.uiState.collectAsStateWithLifecycle()
+    val insightsUiState by insightsViewModel.uiState.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
     val isAuthFlow = currentRoute == Screen.Login.route || currentRoute == Screen.DriverProfileSetup.route
-    val showSidebar = currentRoute != Screen.DangerAlert.route && !isAuthFlow
+    val isMonitoring = currentRoute == Screen.ActiveDriving.route
+    val showSidebar = currentRoute != Screen.DangerAlert.route && !isAuthFlow && !isMonitoring
 
     val currentUserProfile: UserProfile? = when (val state = authUiState) {
         is AuthUiState.Authenticated -> state.user
@@ -158,7 +177,11 @@ fun DriverGuardianApp() {
         color = androidx.compose.material3.MaterialTheme.colorScheme.background,
         contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isMonitoring) Modifier else Modifier.safeDrawingPadding())
+        ) {
             val useSidebar = showSidebar && maxWidth >= 720.dp
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -178,6 +201,8 @@ fun DriverGuardianApp() {
                         sessionViewModel = sessionViewModel,
                         historyViewModel = historyViewModel,
                         historyUiState = historyUiState,
+                        insightsViewModel = insightsViewModel,
+                        insightsUiState = insightsUiState,
                         monitoringViewModel = monitoringViewModel,
                         authUiState = authUiState,
                         authViewModel = authViewModel,
@@ -192,10 +217,10 @@ fun DriverGuardianApp() {
                             .weight(1f)
                             .fillMaxSize()
                             .padding(
-                                start = if (isAuthFlow) 0.dp else 16.dp,
-                                top = if (isAuthFlow) 0.dp else 16.dp,
-                                end = if (isAuthFlow) 0.dp else 16.dp,
-                                bottom = if (isAuthFlow) 0.dp else if (showSidebar && !useSidebar) 96.dp else 16.dp
+                                start = if (isAuthFlow || isMonitoring) 0.dp else 16.dp,
+                                top = if (isAuthFlow || isMonitoring) 0.dp else 16.dp,
+                                end = if (isAuthFlow || isMonitoring) 0.dp else 16.dp,
+                                bottom = if (isAuthFlow || isMonitoring) 0.dp else if (showSidebar && !useSidebar) 96.dp else 16.dp
                             )
                     )
                 }
@@ -255,6 +280,8 @@ private fun AppNavHost(
     sessionViewModel: DrivingSessionViewModel,
     historyViewModel: TripHistoryViewModel,
     historyUiState: com.example.driverguardian.ui.history.TripHistoryUiState,
+    insightsViewModel: DriverInsightsViewModel,
+    insightsUiState: DriverInsightsUiState,
     monitoringViewModel: MonitoringViewModel,
     authUiState: AuthUiState,
     authViewModel: AuthViewModel,
@@ -268,6 +295,11 @@ private fun AppNavHost(
     val googleAuthManager = remember {
         GoogleAuthManager(context, BuildConfig.GOOGLE_SERVER_CLIENT_ID)
     }
+    val alertPrefsStore = remember { com.example.driverguardian.data.settings.AlertPreferencesStore(context) }
+    val alertUiState by sessionViewModel.alertUiState.collectAsStateWithLifecycle()
+    val alertPlaybackStatus by sessionViewModel.alertPlaybackStatus.collectAsStateWithLifecycle()
+    val monitoringRuntimeState by monitoringViewModel.runtimeState.collectAsStateWithLifecycle()
+    val monitoringDiagnostics by monitoringViewModel.diagnostics.collectAsStateWithLifecycle()
 
     NavHost(
         navController = navController,
@@ -278,7 +310,19 @@ private fun AppNavHost(
             LoginScreen(
                 state = authUiState,
                 onLoginWithGoogle = {
-                    authViewModel.bypassLogin()
+                    if (BuildConfig.ENABLE_DEMO_BYPASS && BuildConfig.GOOGLE_SERVER_CLIENT_ID.isBlank()) {
+                        authViewModel.bypassLogin()
+                    } else {
+                        coroutineScope.launch {
+                            googleAuthManager.getGoogleIdTokenFromButton()
+                                .onSuccess { idToken -> authViewModel.loginWithGoogle(idToken) }
+                                .onFailure { error ->
+                                    snackbarHostState.showSnackbar(
+                                        error.message ?: "Đăng nhập Google thất bại."
+                                    )
+                                }
+                        }
+                    }
                 },
                 onLogout = { authViewModel.logout() },
                 onRetry = { authViewModel.clearError() }
@@ -326,7 +370,9 @@ private fun AppNavHost(
         }
         composable(Screen.Selection.route) {
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (sessionUiState.vehicles.isEmpty() || sessionUiState.activeModel == null) {
+                if (BuildConfig.ENABLE_DEMO_BYPASS && BuildConfig.GOOGLE_SERVER_CLIENT_ID.isBlank() &&
+                    (sessionUiState.vehicles.isEmpty() || sessionUiState.activeModel == null)
+                ) {
                     sessionViewModel.setupBypassPreparation()
                 }
             }
@@ -339,15 +385,22 @@ private fun AppNavHost(
                 onRetry = sessionViewModel::refresh,
                 onCancel = { navController.safeNavigate(Screen.Home.route) },
                 onContinue = {
-                    sessionViewModel.startBypassSession()
-                    navController.safeNavigate(Screen.ActiveDriving.route)
+                    if (BuildConfig.ENABLE_DEMO_BYPASS && BuildConfig.GOOGLE_SERVER_CLIENT_ID.isBlank()) {
+                        sessionViewModel.startBypassSession()
+                        navController.safeNavigate(Screen.ActiveDriving.route)
+                    } else {
+                        navController.safeNavigate(Screen.PreTripCheck.route)
+                    }
                 }
             )
         }
         composable(Screen.PreTripCheck.route) {
             PreTripCheckScreen(
                 state = sessionUiState,
+                runtimeState = monitoringRuntimeState,
+                diagnostics = monitoringDiagnostics,
                 snackbarHostState = snackbarHostState,
+                onRetryChecks = sessionViewModel::refresh,
                 onStartMonitoring = sessionViewModel::createSession,
                 onSessionCreated = {
                     sessionViewModel.consumeSessionSubmission()
@@ -360,12 +413,27 @@ private fun AppNavHost(
                 sessionState = sessionUiState,
                 monitoringViewModel = monitoringViewModel,
                 snackbarHostState = snackbarHostState,
-                onDangerDemo = { sessionViewModel.submitDangerEvent(null, null) },
+                onMonitoringEvaluation = { status, confidence, durationMs ->
+                    val triggered = sessionViewModel.onMonitoringEvaluation(status, confidence, durationMs)
+                    if (triggered != null) {
+                        navController.safeNavigate(Screen.DangerAlert.route)
+                    }
+                },
+                onInjectDebugDrowsy = if (BuildConfig.DEBUG) {
+                    {
+                        val triggered = sessionViewModel.injectDebugDrowsyAlert()
+                        if (triggered != null) {
+                            navController.safeNavigate(Screen.DangerAlert.route)
+                        }
+                    }
+                } else null,
                 onDangerPersisted = {
                     sessionViewModel.consumeEventSubmission()
-                    navController.safeNavigate(Screen.DangerAlert.route)
                 },
-                onFinishTrip = sessionViewModel::finishSession,
+                onFinishTrip = {
+                    sessionViewModel.flushOfflineEvents()
+                    sessionViewModel.finishSession()
+                },
                 onTripCompleted = {
                     sessionViewModel.consumeCompletion()
                     navController.safeNavigate(Screen.TripSummary.route)
@@ -375,9 +443,14 @@ private fun AppNavHost(
         composable(Screen.DangerAlert.route) {
             DangerAlertScreen(
                 sessionState = sessionUiState,
+                alertUiState = alertUiState,
+                playbackStatus = alertPlaybackStatus,
                 snackbarHostState = snackbarHostState,
-                onAcknowledge = sessionViewModel::acknowledgeLastEvent,
+                onAcknowledge = {
+                    sessionViewModel.acknowledgeActiveAlert()
+                },
                 onDismiss = {
+                    sessionViewModel.stopPersistentAlertHardware()
                     sessionViewModel.consumeAcknowledgement()
                     navController.popBackStack()
                 }
@@ -406,17 +479,33 @@ private fun AppNavHost(
             )
         }
         composable(Screen.Analytics.route) {
-            AnalyticsScreen()
+            AnalyticsScreen(
+                state = insightsUiState,
+                driverId = currentUserProfile?.driver?.driverId,
+                onLoad = insightsViewModel::load,
+            )
         }
         composable(Screen.AlertHistory.route) {
-            AlertHistoryScreen()
+            AlertHistoryScreen(
+                state = insightsUiState,
+                driverId = currentUserProfile?.driver?.driverId,
+                onLoad = insightsViewModel::load,
+            )
         }
         composable(Screen.Settings.route) {
-            SettingsScreen()
+            SettingsScreen(preferencesStore = alertPrefsStore)
         }
         composable(Screen.SystemInfo.route) {
             SystemInfoScreen(
-                snackbarHostState = snackbarHostState
+                sessionState = sessionUiState,
+                runtimeState = monitoringRuntimeState,
+                diagnostics = monitoringDiagnostics,
+                pendingOfflineCount = alertUiState.pendingOfflineQueue.size,
+                snackbarHostState = snackbarHostState,
+                onRecheck = {
+                    sessionViewModel.refresh()
+                    sessionViewModel.flushOfflineEvents()
+                },
             )
         }
     }

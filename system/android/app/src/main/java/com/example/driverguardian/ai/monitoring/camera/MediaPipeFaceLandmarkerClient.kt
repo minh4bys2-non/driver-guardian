@@ -21,19 +21,20 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MediaPipeFaceLandmarkerClient(
-    context: Context,
+    private val context: Context,
     private val onResult: (FaceLandmarkerFrameResult) -> Unit,
     private val onError: (Long, String) -> Unit,
 ) : FaceLandmarkerClient {
 
     private val timestamps = MonotonicTaskTimestamp()
     private val firstResultLogged = AtomicBoolean(false)
-    private val landmarker: FaceLandmarker
-    override val activeDelegate: Delegate
+    @Volatile private var landmarker: FaceLandmarker
+    @Volatile override var activeDelegate: Delegate
+        private set
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lifecycle = DeferredResourceClose {
-        mainHandler.post { landmarker.close() }
+        mainHandler.post { runCatching { landmarker.close() } }
     }
 
     // DirectByteBuffer cố định duy nhất tái sử dụng cho mọi frame (Zero-GC)
@@ -157,7 +158,34 @@ class MediaPipeFaceLandmarkerClient(
                 .build()
 
             // Thực thi suy luận đồng bộ detectForVideo theo chuỗi frame thời gian (RunningMode.VIDEO)
-            val result = landmarker.detectForVideo(image, processing, taskTimestampMs)
+            val result = try {
+                landmarker.detectForVideo(image, processing, taskTimestampMs)
+            } catch (gpuRuntimeError: Throwable) {
+                if (activeDelegate == Delegate.GPU) {
+                    Log.w(TAG, "MediaPipe GPU runtime inference failed; falling back to Delegate.CPU", gpuRuntimeError)
+                    runCatching { landmarker.close() }
+                    val cpuBaseOptions = BaseOptions.builder()
+                        .setDelegate(Delegate.CPU)
+                        .setModelAssetPath(FaceLandmarkerConfiguration.MODEL_ASSET_PATH)
+                        .build()
+                    val cpuOptions = FaceLandmarker.FaceLandmarkerOptions.builder()
+                        .setBaseOptions(cpuBaseOptions)
+                        .setRunningMode(FaceLandmarkerConfiguration.RUNNING_MODE)
+                        .setNumFaces(FaceLandmarkerConfiguration.NUM_FACES)
+                        .setMinFaceDetectionConfidence(FaceLandmarkerConfiguration.MIN_FACE_DETECTION_CONFIDENCE)
+                        .setMinFacePresenceConfidence(FaceLandmarkerConfiguration.MIN_FACE_PRESENCE_CONFIDENCE)
+                        .setMinTrackingConfidence(FaceLandmarkerConfiguration.MIN_TRACKING_CONFIDENCE)
+                        .setOutputFaceBlendshapes(FaceLandmarkerConfiguration.OUTPUT_FACE_BLENDSHAPES)
+                        .setOutputFacialTransformationMatrixes(FaceLandmarkerConfiguration.OUTPUT_FACIAL_TRANSFORMATION_MATRIXES)
+                        .build()
+                    landmarker = FaceLandmarker.createFromOptions(context, cpuOptions)
+                    activeDelegate = Delegate.CPU
+                    ThreadDebugLogger.infoPhysical("MediaPipe FaceLandmarker runtime fallback to Delegate.CPU succeeded")
+                    landmarker.detectForVideo(image, processing, taskTimestampMs)
+                } else {
+                    throw gpuRuntimeError
+                }
+            }
             val inferenceMs = (SystemClock.elapsedRealtimeNanos() - submittedNs) / 1_000_000.0
 
             if (firstResultLogged.compareAndSet(false, true)) {
@@ -171,6 +199,8 @@ class MediaPipeFaceLandmarkerClient(
             val face = result.faceLandmarks().firstOrNull()
             onResult(
                 FaceLandmarkerFrameResult(
+                    // ImageProcessingOptions already rotates the input once. MediaPipe returns
+                    // normalized landmarks in that upright space, so only scale here.
                     landmarks = face?.let { MediaPipeLandmarkAdapter.toPixelLandmarks(it, rotatedWidth, rotatedHeight) },
                     width = rotatedWidth,
                     height = rotatedHeight,

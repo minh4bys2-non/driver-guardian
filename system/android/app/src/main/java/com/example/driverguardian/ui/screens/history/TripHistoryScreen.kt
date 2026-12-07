@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.example.driverguardian.ui.screens.history
 
 import androidx.compose.foundation.layout.*
@@ -7,6 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.driverguardian.ui.components.ResponsiveRow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,7 +26,7 @@ fun TripHistoryScreen(
     onLoad: (Int?) -> Unit,
     onDetail: (Int) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { onLoad(null) }
     val trips = state.trips.filter {
         it.plateNumber.contains(query, true) || formatDateTime(it.startTime).contains(query, true)
@@ -55,10 +59,9 @@ fun TripHistoryScreen(
 private fun TripRow(trip: TripSession, onDetail: (Int) -> Unit) {
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     DashboardCard(title = formatDateTime(trip.startTime)) {
-        Row(
+        ResponsiveRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(modifier = Modifier.weight(1.2f)) {
                 Text(trip.driverName, style = MaterialTheme.typography.titleMedium)

@@ -4,6 +4,7 @@ import com.example.driverguardian.ai.fusion.FusionConfig
 import com.example.driverguardian.ai.fusion.PipelineStatus
 import com.example.driverguardian.ai.fusion.WindowEvaluationSnapshot
 import com.example.driverguardian.ai.monitoring.model.*
+import com.example.driverguardian.ai.physical.model.PhysicalMetrics
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -76,6 +77,18 @@ class MonitoringPresentationTest {
     @Test fun missingPhysicalDataAndTimebaseAreExplicitNotFabricated() {
         val p = MonitoringPresentation.from(null, MonitoringRuntimeState(), MonitoringDiagnostics())
         assertTrue(p.timebaseStatus.contains("UNVERIFIED"))
+    }
+
+    @Test fun onnxLoadFailureIsShownExplicitlyWithoutFabricatedScore() {
+        val p = MonitoringPresentation.from(
+            snapshot = null,
+            state = MonitoringRuntimeState(),
+            diagnostics = MonitoringDiagnostics(onnxErrorMessage = "checksum mismatch"),
+        )
+
+        assertTrue(p.neuralSummary.contains("Lỗi ONNX FP32"))
+        assertTrue(p.neuralSummary.contains("checksum mismatch"))
+        assertTrue(p.neuralSummary.contains("Physical Branch vẫn hoạt động"))
     }
 
     @Test fun performanceExposesCameraPipelineButNotOptionalDeviceMotion() {
@@ -165,4 +178,63 @@ class MonitoringPresentationTest {
         assertTrue(alertPresentation.featureScores.all { it.normalizedScore != null })
         assertTrue(alertPresentation.featureScores.all { it.scoreText == "0.250" })
     }
+
+    @Test
+    fun perclosDiagnosticsDistinguishCalibrationGapMissingWindowAndValidZero() {
+        val calibrating = physical().copy(
+            eyeReady = false,
+            eyeCalibrationSamples = 12,
+            eyeCalibrationSamplesRequired = 300,
+        )
+        val calibrationPresentation = present(calibrating)
+        assertTrue(calibrationPresentation.perclosStatus.contains("CALIBRATING"))
+        assertTrue(calibrationPresentation.perclosStatus.contains("12/300"))
+
+        val readyWithoutValue = calibrating.copy(eyeReady = true, perclosPct = null)
+        assertTrue(present(readyWithoutValue, cameraGapSec = 0.75).perclosStatus.contains("GAP_TOO_LARGE"))
+        assertTrue(present(readyWithoutValue, cameraGapSec = 0.05).perclosStatus.contains("NO_CONTINUOUS_WINDOW"))
+
+        val validZero = readyWithoutValue.copy(perclosPct = 0.0, eyeObservedSec = 2.0)
+        val validPresentation = present(validZero)
+        assertEquals("0.0%", validPresentation.perclos)
+        assertTrue(validPresentation.perclosStatus.contains("VALID"))
+    }
+
+    private fun present(physical: PhysicalMetrics, cameraGapSec: Double? = null) =
+        MonitoringPresentation.from(
+            MonitoringSnapshot(physical, null, physical.timestampSec),
+            MonitoringRuntimeState(),
+            MonitoringDiagnostics(cameraGapSec = cameraGapSec),
+        )
+
+    private fun physical() = PhysicalMetrics(
+        timestampSec = 1.0,
+        faceDetected = true,
+        eyeReady = true,
+        mouthReady = false,
+        headReady = false,
+        headCalibrated = false,
+        ear = 0.3,
+        eyeState = 0,
+        perclosPct = null,
+        p80EarThreshold = 0.1,
+        blinkRatePerMin = 0.0,
+        blinkDetected = false,
+        eyeClosureDurationMs = 0.0,
+        mar = null,
+        mouthState = null,
+        pomPct = null,
+        yawnDetected = false,
+        yawningFrequencyPerMin = null,
+        mouthOpenDurationMs = null,
+        pitchDeg = null,
+        yawDeg = null,
+        rollDeg = null,
+        overAngle = null,
+        overAnglePct = null,
+        nodding = null,
+        nodDetected = false,
+        nodDurationMs = null,
+        noddingFrequencyPerMin = null,
+    )
 }

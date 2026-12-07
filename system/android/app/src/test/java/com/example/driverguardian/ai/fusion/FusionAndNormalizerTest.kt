@@ -114,7 +114,7 @@ class FusionAndNormalizerTest {
     fun `WindowEvaluationEngine updates p4_old during warmup and evaluates gates post 60s`() {
         var classifierCalls = 0
         val fakeClassifier = object : NeuralClassifier {
-            override val modelVariant: String = "drowsy_classifier_int8.onnx"
+            override val modelVariant: String = "drowsy_classifier_fp32.onnx"
             override var cachedFrameCount: Int = 0
             override fun predictAndUpdateCache(snapshot: NeuralWindowSnapshot): OnnxPredictionResult {
                 classifierCalls++

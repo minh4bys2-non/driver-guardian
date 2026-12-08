@@ -119,6 +119,7 @@ coverage.xml
 
 # Checkpoints, training runs & data label directories
 **/checkpoints*/
+**/graphify-out*/
 **/DataLabel_*/
 **/runs/
 **/runtime/result/

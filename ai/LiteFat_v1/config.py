@@ -180,6 +180,21 @@ class TrainConfig:
     eye_y_scale_mode: str = "v6"  # "v6" | "v7"
     window_attn_weighted_logits: bool = False  # v6: False (trung bình đều) | v7: True (theo trọng số aggregator)
 
+    # =================================================================
+    # 10. THAM SỐ CHO MODEL_1 & TRAIN_2 (DIRECT KSS & DEBUG PIPELINE)
+    # =================================================================
+    drop_path_rate: float = 0.10
+    kss_stretch_margin: float = 0.50
+    kss_scale_tau: float = 1.50
+    direct_window_loss_weight: float = 0.45
+    consistency_weight: float = 0.10
+    rank_loss_weight: float = 0.15
+    rank_margin: float = 0.40
+    run_mode: str = "train"  # "train" | "debug" | "overfit" | "eval"
+    run_sanity_check_on_init: bool = True
+    debug_synthetic: bool = False
+    overfit_steps: int = 50
+
     def to_dict(self) -> Dict[str, Any]:
         """Chuyển cấu hình thành từ điển thuần JSON-serializable."""
         return asdict(self)

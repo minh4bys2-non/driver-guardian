@@ -1,0 +1,62 @@
+services:
+  oracle-db:
+    image: gvenzl/oracle-free:23-slim-faststart
+    container_name: driver-guardian-oracle
+    restart: unless-stopped
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-DriverGuardianDev123}
+      APP_USER: ${DB_USER:-driver_guardian}
+      APP_USER_PASSWORD: ${DB_PASSWORD:-DriverGuardianDev123}
+      LOAD_DEMO_SEED: ${LOAD_DEMO_SEED:-true}
+    ports:
+      - "${DB_PORT:-1521}:1521"
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+      - ./system/database/schema:/opt/driver-guardian/sql/schema:ro
+      - ./system/database/seed:/opt/driver-guardian/sql/seed:ro
+      - ./system/database/docker-init/01_init_schema.sh:/container-entrypoint-initdb.d/01_init_schema.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+
+  backend:
+    build:
+      context: ./system/backend
+      dockerfile: Dockerfile
+    container_name: driver-guardian-backend
+    restart: unless-stopped
+    depends_on:
+      oracle-db:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      DB_USER: ${DB_USER:-driver_guardian}
+      DB_PASSWORD: ${DB_PASSWORD:-DriverGuardianDev123}
+      DB_HOST: oracle-db
+      DB_PORT: 1521
+      DB_SERVICE: ${DB_SERVICE:-FREEPDB1}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-driver-guardian-local-dev-jwt-secret-change-in-prod}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-14}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/database', timeout=4)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  oracle_data:
+    name: driver_guardian_oracle_data

@@ -231,7 +231,10 @@ fun DriverGuardianApp() {
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                SnackbarHost(hostState = snackbarHostState)
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
     }
@@ -314,12 +317,18 @@ private fun AppNavHost(
                         authViewModel.bypassLogin()
                     } else {
                         coroutineScope.launch {
-                            googleAuthManager.getGoogleIdTokenFromButton()
+                            googleAuthManager.signIn(context)
                                 .onSuccess { idToken -> authViewModel.loginWithGoogle(idToken) }
                                 .onFailure { error ->
-                                    snackbarHostState.showSnackbar(
-                                        error.message ?: "Đăng nhập Google thất bại."
-                                    )
+                                    if (error is com.example.driverguardian.data.auth.GoogleSignInCancelledException) {
+                                        snackbarHostState.showSnackbar(
+                                            error.message ?: "Người dùng đã hủy đăng nhập Google."
+                                        )
+                                    } else {
+                                        authViewModel.onGoogleSignInError(
+                                            error.message ?: "Đăng nhập Google thất bại."
+                                        )
+                                    }
                                 }
                         }
                     }

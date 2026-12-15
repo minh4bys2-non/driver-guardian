@@ -31,15 +31,34 @@ Mở trình duyệt hoặc gọi:
 - `http://localhost:8000/health/database` → `200 OK`
 - `http://localhost:8000/docs` → Swagger UI
 
-## 4. Kết nối với ứng dụng Android (USB)
+## 4. Kết nối với ứng dụng Android & Đăng nhập Google (dùng chung `debug.keystore`)
 
-Sau khi cắm điện thoại Android thật qua USB:
+### 4.1 Đồng bộ `debug.keystore` của nhóm (chỉ làm 1 lần)
+Google OAuth yêu cầu chữ ký `SHA-1` của bản Debug APK khớp với Android OAuth Client trên Google Cloud. Để không bị lỗi đăng nhập Google (`DEVELOPER_ERROR` / `"activity is cancelled by the user."`):
 
-```bash
-adb reverse tcp:8001 tcp:8000
-```
+1. Nhận file `debug.keystore` nội bộ từ chủ dự án (không lưu trên Git).
+2. Đặt trực tiếp vào đường dẫn:
+   ```text
+   system/android/debug.keystore
+   ```
+   *(File `*.keystore` đã được `.gitignore` chặn; `app/build.gradle.kts` sẽ tự động dùng file này để ký bản Debug. Nếu để ở thư mục khác, khai báo `DEBUG_KEYSTORE_PATH=...` trong `system/android/local.properties`.)*
+3. Đảm bảo tài khoản Gmail trên điện thoại đã được thêm vào danh sách **Test users** (hoặc app đã **Publish**) trên Google Cloud Console.
 
-*(Trên Samsung Galaxy A05s, cổng `8000` bị dịch vụ hệ thống chiếm nên app Debug mặc định kết nối qua `localhost:8001` → forward tới Backend `8000`.)*
+### 4.2 Trỏ URL Backend (không sửa `gradle.properties`)
+- **Cách 1 — Cắm cáp USB (khuyên dùng):**
+  ```bash
+  adb reverse tcp:8001 tcp:8000
+  ```
+  Trong `system/android/local.properties` thêm:
+  ```properties
+  DRIVER_GUARDIAN_API_BASE_URL=http://127.0.0.1:8001/
+  ```
+  *(Trên Samsung Galaxy A05s, cổng `8000` bị dịch vụ hệ thống chiếm nên dùng `8001` → forward tới Backend `8000`.)*
+- **Cách 2 — Kết nối qua Wi-Fi LAN (cùng mạng với máy chạy Docker):**
+  Trong `system/android/local.properties` thêm IP LAN của máy chạy Docker:
+  ```properties
+  DRIVER_GUARDIAN_API_BASE_URL=http://<IP_LAN_MAY_CHAY_DOCKER>:8000/
+  ```
 
 ## 5. Tùy chỉnh cấu hình (không bắt buộc)
 

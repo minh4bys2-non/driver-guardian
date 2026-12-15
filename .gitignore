@@ -8,3 +8,5 @@ __pycache__/
 
 
 scripts/.runtime_pids.json
+*.keystore
+*.jks

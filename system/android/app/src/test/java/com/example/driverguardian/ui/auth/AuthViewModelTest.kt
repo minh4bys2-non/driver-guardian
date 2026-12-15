@@ -155,6 +155,18 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `onGoogleSignInError updates uiState to Error with diagnostic message`() = runTest {
+        viewModel.onGoogleSignInError("Lỗi xác thực Google OAuth (SHA-1 không khớp)")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value is AuthUiState.Error)
+        assertEquals(
+            "Lỗi xác thực Google OAuth (SHA-1 không khớp)",
+            (viewModel.uiState.value as AuthUiState.Error).message
+        )
+    }
+
+    @Test
     fun `bypassLogin sets Authenticated state with mock driver profile`() = runTest {
         viewModel.bypassLogin()
         advanceUntilIdle()

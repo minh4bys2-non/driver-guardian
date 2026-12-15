@@ -7,7 +7,7 @@ Hệ thống giám sát và cảnh báo buồn ngủ tài xế theo thời gian 
 ## 1. Tính năng cốt lõi đã nghiệm thu thực tế trên ARM64
 
 - **Giám sát đa luồng on-device:** CameraX + MediaPipe Face Landmarker (`Delegate.GPU` trên Adreno 610, tự động fallback `Delegate.CPU`) + ONNX Runtime FP32 (`drowsy_classifier_fp32.onnx`, `CPUExecutionProvider`, `enableXnnpack = false`, incremental `p4_old` cache 50 frames).
-- **Cảnh báo duy trì đến khi xác nhận (Persistent Alert):** Phát còi khẩn cấp + giọng nói tiếng Việt offline (`res/raw/drowsy_warning_vi.mp3`, lặp mỗi ~10 giây không cắt ngang câu nói, fallback TTS/còi) + rung lặp liên tục (`800ms` rung / `400ms` nghỉ), sống sót qua xoay màn hình và chỉ dừng khi bấm **`XÁC NHẬN CẢNH BÁO`** hoặc kết thúc phiên.
+- **Cảnh báo duy trì đến khi xác nhận (Persistent Alert):** Phát còi khẩn cấp + giọng nói tiếng Việt offline (`res/raw/drowsy_warning_vi.mp3`, lặp mỗi ~10 giây không cắt ngang câu nói, fallback TTS/còi) + rung lặp liên tục (`800ms` rung / `400ms` nghỉ), chỉ dừng khi bấm **`XÁC NHẬN CẢNH BÁO`** hoặc kết thúc phiên.
 - **Độc lập mạng & Offline Recovery:** Cảnh báo cục bộ không phụ thuộc Backend/Oracle; hàng đợi offline bền vững (`SharedPreferences`) tự động đồng bộ lại khi có mạng kèm **Idempotency (`client_event_id`)**, chuỗi `acknowledge-before-sync`, và cách ly đa tài khoản (`ownerDriverId`).
 - **Xác thực bảo mật:** Android Credential Manager (Google Sign-In thật) → JWT Access/Refresh Token rotation trên FastAPI + Oracle; bản Release khóa cứng `ENABLE_DEMO_BYPASS = false` và ẩn hoàn toàn nút test debug.
 

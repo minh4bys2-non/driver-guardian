@@ -107,7 +107,9 @@ class NetworkDriverGuardianRepository(
         vehicleName: String,
         vehicleType: String,
         deviceCode: String?
-    ) = request {
+    ) = request(
+        conflictMessage = "Biển số xe hoặc mã thiết bị đã tồn tại."
+    ) {
         api.createVehicle(
             com.example.driverguardian.data.remote.dto.VehicleCreateDto(
                 plateNumber = plateNumber,
@@ -124,7 +126,9 @@ class NetworkDriverGuardianRepository(
         vehicleName: String?,
         vehicleType: String?,
         deviceCode: String?
-    ) = request {
+    ) = request(
+        conflictMessage = "Biển số xe hoặc mã thiết bị đã tồn tại."
+    ) {
         api.updateVehicle(
             vehicleId,
             com.example.driverguardian.data.remote.dto.VehicleUpdateDto(
@@ -157,6 +161,7 @@ class NetworkDriverGuardianRepository(
 
     private suspend fun <T> request(
         notFoundMessage: String = "Không tìm thấy dữ liệu yêu cầu.",
+        conflictMessage: String = "Dữ liệu đã tồn tại trong hệ thống.",
         block: suspend () -> T
     ): RepositoryResult<T> = try {
         RepositoryResult.Success(block())
@@ -168,6 +173,7 @@ class NetworkDriverGuardianRepository(
         val message = when (error.code()) {
             400, 422 -> "Dữ liệu gửi lên không hợp lệ."
             404 -> notFoundMessage
+            409 -> conflictMessage
             in 500..599 -> "Máy chủ không thể xử lý yêu cầu."
             else -> "Yêu cầu thất bại (HTTP ${error.code()})."
         }

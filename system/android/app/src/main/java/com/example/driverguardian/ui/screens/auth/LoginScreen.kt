@@ -298,7 +298,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Phiên bản Driver Guardian v1.0 • Khóa luận tốt nghiệp PTIT",
+                text = "Driver Guardian v1.0",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
             )

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -26,12 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.driverguardian.data.settings.AlertPreferencesStore
 import com.example.driverguardian.data.settings.AlertSettings
+import com.example.driverguardian.domain.model.UserProfile
 import com.example.driverguardian.ui.components.DashboardCard
 import com.example.driverguardian.ui.components.ResponsiveRow
 
 @Composable
 fun SettingsScreen(
     preferencesStore: AlertPreferencesStore? = null,
+    userProfile: UserProfile? = null,
+    onOpenDriverProfileSetup: (() -> Unit)? = null,
 ) {
     var settings by remember { mutableStateOf(preferencesStore?.load() ?: AlertSettings()) }
 
@@ -46,6 +50,32 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Cài đặt", style = MaterialTheme.typography.headlineMedium)
+        if (userProfile != null) {
+            DashboardCard("Hồ sơ tài xế", modifier = Modifier.fillMaxWidth()) {
+                val driver = userProfile.driver
+                if (driver != null) {
+                    Text(
+                        "Tài xế: ${driver.fullName} (${driver.driverCode})",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        "Email: ${userProfile.email}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        "Tài khoản ${userProfile.email} chưa hoàn thiện hồ sơ tài xế (SĐT, GPLX).",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (onOpenDriverProfileSetup != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onOpenDriverProfileSetup) {
+                            Text("Hoàn thiện hồ sơ tài xế")
+                        }
+                    }
+                }
+            }
+        }
         ResponsiveRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             DashboardCard("Cảnh báo (Đã lưu cục bộ)", modifier = Modifier.weight(1f)) {
                 SettingSwitch("Bật âm thanh cảnh báo", settings.soundEnabled) { v -> update { it.copy(soundEnabled = v) } }

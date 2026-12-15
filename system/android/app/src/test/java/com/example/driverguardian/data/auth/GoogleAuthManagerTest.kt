@@ -308,4 +308,44 @@ class GoogleAuthManagerTest {
 
         assertEquals("Token from Google must be forwarded to repository/backend", targetToken, fakeRepository.lastSubmittedToken)
     }
+
+    @Test
+    fun `signIn prefers GetGoogleIdOption and falls back to GetSignInWithGoogleOption on NoCredentialException`() = runTest(testDispatcher) {
+        val expectedToken = "token_from_fallback_button"
+        var attempt = 0
+        fakeCredentialManager.getCredentialHandler = { request ->
+            attempt++
+            val option = request.credentialOptions.first()
+            if (attempt == 1) {
+                assertTrue("First signIn attempt must use GetGoogleIdOption", option is GetGoogleIdOption)
+                throw NoCredentialException("No credential available")
+            } else {
+                assertTrue("Fallback signIn attempt must use GetSignInWithGoogleOption", option is GetSignInWithGoogleOption)
+                val credential = GoogleIdTokenCredential.Builder()
+                    .setId("driver@gmail.com")
+                    .setIdToken(expectedToken)
+                    .build()
+                GetCredentialResponse(credential)
+            }
+        }
+
+        val result = googleAuthManager.signIn()
+
+        assertTrue(result.isSuccess)
+        assertEquals(expectedToken, result.getOrNull())
+        assertEquals(2, fakeCredentialManager.recordedRequests.size)
+    }
+
+    @Test
+    fun `signIn surfaces actionable OAuth error message on DEVELOPER_ERROR`() = runTest(testDispatcher) {
+        fakeCredentialManager.getCredentialHandler = {
+            throw IllegalStateException("10: DEVELOPER_ERROR")
+        }
+
+        val result = googleAuthManager.signIn()
+
+        assertTrue(result.isFailure)
+        val message = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue("Error message should mention SHA-1 / debug.keystore", message.contains("SHA-1"))
+    }
 }

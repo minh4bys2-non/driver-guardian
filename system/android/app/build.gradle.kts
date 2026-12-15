@@ -1,19 +1,44 @@
+import java.io.StringReader
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-val driverGuardianApiBaseUrl = providers.gradleProperty("DRIVER_GUARDIAN_API_BASE_URL")
-    .orElse("http://127.0.0.1:8000/")
-    .get()
-    .let { if (it.endsWith("/")) it else "$it/" }
+val localProperties = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+        .asText
+        .orNull
+        ?.let { load(StringReader(it)) }
+}
+
+val driverGuardianApiBaseUrl = (
+    providers.gradleProperty("DRIVER_GUARDIAN_API_BASE_URL").orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProperties.getProperty("DRIVER_GUARDIAN_API_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "http://127.0.0.1:8000/"
+    ).let { if (it.endsWith("/")) it else "$it/" }
 val driverGuardianApiBaseUrlLiteral = "\"" + driverGuardianApiBaseUrl
     .replace("\\", "\\\\")
     .replace("\"", "\\\"") + "\""
 
-val googleServerClientId = providers.gradleProperty("GOOGLE_SERVER_CLIENT_ID")
-    .orElse("")
-    .get()
+val googleServerClientId = (
+    localProperties.getProperty("GOOGLE_SERVER_CLIENT_ID")?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.gradleProperty("GOOGLE_SERVER_CLIENT_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: ""
+    )
 val googleServerClientIdLiteral = "\"" + googleServerClientId
     .replace("\\", "\\\\")
     .replace("\"", "\\\"") + "\""
+
+// Auto-use shared team debug keystore if configured via DEBUG_KEYSTORE_PATH in local.properties
+// or dropped directly at system/android/debug.keystore (gitignored).
+val customDebugKeystoreFile = (
+    localProperties.getProperty("DEBUG_KEYSTORE_PATH")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { path ->
+            val candidate = file(path)
+            if (candidate.isAbsolute) candidate else rootProject.file(path)
+        }
+        ?: rootProject.file("debug.keystore")
+    ).takeIf { it.exists() }
 
 plugins {
     id("com.android.application")
@@ -39,6 +64,17 @@ android {
         }
         buildConfigField("String", "API_BASE_URL", driverGuardianApiBaseUrlLiteral)
         buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", googleServerClientIdLiteral)
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            if (customDebugKeystoreFile != null) {
+                storeFile = customDebugKeystoreFile
+                storePassword = localProperties.getProperty("DEBUG_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = localProperties.getProperty("DEBUG_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = localProperties.getProperty("DEBUG_KEY_PASSWORD") ?: "android"
+            }
+        }
     }
 
     buildTypes {

@@ -94,6 +94,10 @@ class AuthViewModel(
         }
     }
 
+    fun onGoogleSignInError(message: String) {
+        _uiState.value = AuthUiState.Error(message)
+    }
+
     fun clearError() {
         _uiState.value = AuthUiState.Unauthenticated
     }

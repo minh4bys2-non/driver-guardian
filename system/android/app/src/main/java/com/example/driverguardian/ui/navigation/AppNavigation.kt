@@ -162,8 +162,8 @@ fun DriverGuardianApp() {
             }
             is AuthUiState.UnlinkedDriver -> {
                 sessionViewModel.setAuthenticatedDriver(null)
-                if (currentRoute != Screen.DriverProfileSetup.route) {
-                    navController.navigate(Screen.DriverProfileSetup.route) {
+                if (currentRoute == Screen.Login.route) {
+                    navController.navigate(Screen.Home.route) {
                         popUpTo(0) { inclusive = true }
                     }
                 }
@@ -210,7 +210,6 @@ fun DriverGuardianApp() {
                         currentUserProfile = currentUserProfile,
                         startDestination = when {
                             !sessionManager.isAuthenticated() -> Screen.Login.route
-                            sessionManager.getCurrentUser()?.driver == null -> Screen.DriverProfileSetup.route
                             else -> Screen.Home.route
                         },
                         modifier = Modifier
@@ -350,11 +349,14 @@ private fun AppNavHost(
                 onLicenseNumberChange = setupViewModel::onLicenseNumberChange,
                 onSave = {
                     setupViewModel.saveProfile {
-                        // Success updates sessionManager which triggers AuthState.Authenticated
+                        navController.popBackStack()
                     }
                 },
                 onLogout = {
                     setupViewModel.logout()
+                },
+                onBack = {
+                    navController.popBackStack()
                 }
             )
         }
@@ -385,12 +387,15 @@ private fun AppNavHost(
                     sessionViewModel.setupBypassPreparation()
                 }
             }
+            val needsDriverProfile = currentUserProfile?.role == "DRIVER" && currentUserProfile.driver == null
             SelectionScreen(
                 state = sessionUiState,
                 onSelectDriver = sessionViewModel::selectDriver,
                 onSelectVehicle = sessionViewModel::selectVehicle,
                 onAddVehicle = sessionViewModel::addVehicle,
                 onEditVehicle = sessionViewModel::updateVehicle,
+                needsDriverProfile = needsDriverProfile,
+                onSetupDriverProfile = { navController.safeNavigate(Screen.DriverProfileSetup.route) },
                 onRetry = sessionViewModel::refresh,
                 onCancel = { navController.safeNavigate(Screen.Home.route) },
                 onContinue = {
@@ -502,7 +507,11 @@ private fun AppNavHost(
             )
         }
         composable(Screen.Settings.route) {
-            SettingsScreen(preferencesStore = alertPrefsStore)
+            SettingsScreen(
+                preferencesStore = alertPrefsStore,
+                userProfile = currentUserProfile,
+                onOpenDriverProfileSetup = { navController.safeNavigate(Screen.DriverProfileSetup.route) }
+            )
         }
         composable(Screen.SystemInfo.route) {
             SystemInfoScreen(

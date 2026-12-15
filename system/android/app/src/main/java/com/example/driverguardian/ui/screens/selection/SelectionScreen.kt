@@ -65,6 +65,8 @@ fun SelectionScreen(
     onSelectVehicle: (Int) -> Unit,
     onAddVehicle: ((String, String, String, String?, (Boolean, String?) -> Unit) -> Unit)? = null,
     onEditVehicle: ((Int, String?, String?, String?, String?, (Boolean, String?) -> Unit) -> Unit)? = null,
+    needsDriverProfile: Boolean = false,
+    onSetupDriverProfile: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onContinue: () -> Unit
@@ -73,6 +75,18 @@ fun SelectionScreen(
     var vehicleToEdit by remember { mutableStateOf<Vehicle?>(null) }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (needsDriverProfile && onSetupDriverProfile != null) {
+            DashboardCard("Hoàn thiện hồ sơ tài xế", modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Vui lòng bổ sung hồ sơ tài xế (Họ tên, SĐT, GPLX) trước khi thêm phương tiện và bắt đầu chuyến đi.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onSetupDriverProfile) {
+                    Text("Hoàn thiện hồ sơ tài xế")
+                }
+            }
+        }
         when (val loadState = state.loadState) {
             LoadState.Loading -> Row(
                 modifier = Modifier.weight(1f).fillMaxWidth(),

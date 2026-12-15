@@ -60,6 +60,7 @@ fun DriverProfileSetupScreen(
     onLicenseNumberChange: (String) -> Unit,
     onSave: () -> Unit,
     onLogout: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -272,9 +273,9 @@ fun DriverProfileSetupScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Logout button
+                // Back or Logout button
                 OutlinedButton(
-                    onClick = onLogout,
+                    onClick = { onBack?.invoke() ?: onLogout() },
                     enabled = !state.isLoading,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -283,7 +284,7 @@ fun DriverProfileSetupScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                 ) {
-                    Text("Đăng xuất")
+                    Text(if (onBack != null) "Để sau / Quay lại" else "Đăng xuất")
                 }
             }
         }

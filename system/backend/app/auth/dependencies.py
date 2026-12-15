@@ -15,7 +15,8 @@ security_scheme = HTTPBearer(auto_error=False)
 
 
 def get_google_verifier() -> GoogleTokenVerifier:
-    return DefaultGoogleIdTokenVerifier(client_id=os.getenv("GOOGLE_CLIENT_ID"))
+    client_id = (os.getenv("GOOGLE_CLIENT_ID") or "").strip() or None
+    return DefaultGoogleIdTokenVerifier(client_id=client_id)
 
 
 def get_current_user(

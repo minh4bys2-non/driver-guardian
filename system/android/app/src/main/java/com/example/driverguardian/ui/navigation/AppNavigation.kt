@@ -120,6 +120,7 @@ fun DriverGuardianApp() {
     )
 
     val sessionUiState by sessionViewModel.uiState.collectAsStateWithLifecycle()
+    val rootAlertUiState by sessionViewModel.alertUiState.collectAsStateWithLifecycle()
     val historyUiState by historyViewModel.uiState.collectAsStateWithLifecycle()
     val insightsUiState by insightsViewModel.uiState.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -128,6 +129,8 @@ fun DriverGuardianApp() {
     val isAuthFlow = currentRoute == Screen.Login.route || currentRoute == Screen.DriverProfileSetup.route
     val isMonitoring = currentRoute == Screen.ActiveDriving.route
     val showSidebar = currentRoute != Screen.DangerAlert.route && !isAuthFlow && !isMonitoring
+    val keepScreenOn = isMonitoring || currentRoute == Screen.DangerAlert.route || rootAlertUiState.isAlertActive
+    com.example.driverguardian.ui.components.KeepScreenOn(enabled = keepScreenOn)
 
     val currentUserProfile: UserProfile? = when (val state = authUiState) {
         is AuthUiState.Authenticated -> state.user
@@ -427,20 +430,23 @@ private fun AppNavHost(
                 sessionState = sessionUiState,
                 monitoringViewModel = monitoringViewModel,
                 snackbarHostState = snackbarHostState,
+                alertUiState = alertUiState,
+                alertPlaybackStatus = alertPlaybackStatus,
                 onMonitoringEvaluation = { status, confidence, durationMs ->
-                    val triggered = sessionViewModel.onMonitoringEvaluation(status, confidence, durationMs)
-                    if (triggered != null) {
-                        navController.safeNavigate(Screen.DangerAlert.route)
-                    }
+                    sessionViewModel.onMonitoringEvaluation(status, confidence, durationMs)
                 },
                 onInjectDebugDrowsy = if (BuildConfig.DEBUG) {
                     {
-                        val triggered = sessionViewModel.injectDebugDrowsyAlert()
-                        if (triggered != null) {
-                            navController.safeNavigate(Screen.DangerAlert.route)
-                        }
+                        sessionViewModel.injectDebugDrowsyAlert()
                     }
                 } else null,
+                onAcknowledgeAlert = {
+                    sessionViewModel.acknowledgeActiveAlert()
+                },
+                onDismissAlert = {
+                    sessionViewModel.stopPersistentAlertHardware()
+                    sessionViewModel.consumeAcknowledgement()
+                },
                 onDangerPersisted = {
                     sessionViewModel.consumeEventSubmission()
                 },

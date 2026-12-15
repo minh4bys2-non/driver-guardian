@@ -20,11 +20,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.driverguardian.ai.alert.ActiveAlertUiState
@@ -32,7 +34,6 @@ import com.example.driverguardian.ai.alert.AlertPlaybackStatus
 import com.example.driverguardian.ai.alert.AudioPlaybackState
 import com.example.driverguardian.ai.alert.VibrationPlaybackState
 import com.example.driverguardian.ui.components.DashboardCard
-import com.example.driverguardian.ui.components.KeepScreenOn
 import com.example.driverguardian.ui.session.AcknowledgementState
 import com.example.driverguardian.ui.session.DrivingSessionUiState
 import com.example.driverguardian.ui.theme.DangerRed
@@ -46,7 +47,6 @@ fun DangerAlertScreen(
     onAcknowledge: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    KeepScreenOn()
     val persistedEvent = sessionState.lastEvent
     val activeLocalEvent = alertUiState.activeEvent
     val canAck = (persistedEvent != null || activeLocalEvent != null) &&
@@ -86,15 +86,21 @@ fun DangerAlertScreen(
         else -> "Đồng bộ Backend: Đang xử lý"
     }
 
-    Column(
+    Surface(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            .pointerInput(Unit) { },
+        color = MaterialTheme.colorScheme.background,
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        ) {
         Box(
             modifier = Modifier
                 .size(140.dp)
@@ -147,5 +153,6 @@ fun DangerAlertScreen(
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
+        }
     }
 }

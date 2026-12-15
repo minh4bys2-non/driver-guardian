@@ -21,6 +21,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.driverguardian.ai.alert.ActiveAlertUiState
+import com.example.driverguardian.ai.alert.AlertPlaybackStatus
 import com.example.driverguardian.ai.fusion.PipelineStatus
 import com.example.driverguardian.ai.monitoring.CameraPermissionState
 import com.example.driverguardian.ai.monitoring.model.MonitoringDiagnostics
@@ -30,6 +32,7 @@ import com.example.driverguardian.ui.monitoring.MonitoringDebugPanel
 import com.example.driverguardian.ui.monitoring.MonitoringPresentation
 import com.example.driverguardian.ui.monitoring.MonitoringViewModel
 import com.example.driverguardian.ui.monitoring.MonitoringWindow
+import com.example.driverguardian.ui.session.AcknowledgementState
 import com.example.driverguardian.ui.session.CompletionState
 import com.example.driverguardian.ui.session.DrivingSessionUiState
 import com.example.driverguardian.ui.session.EventSubmissionState
@@ -43,8 +46,12 @@ fun ActiveDrivingScreen(
     sessionState: DrivingSessionUiState,
     monitoringViewModel: MonitoringViewModel,
     snackbarHostState: SnackbarHostState,
+    alertUiState: ActiveAlertUiState = ActiveAlertUiState(),
+    alertPlaybackStatus: AlertPlaybackStatus = AlertPlaybackStatus(),
     onMonitoringEvaluation: (PipelineStatus, Double?, Int?) -> Unit = { _, _, _ -> },
     onInjectDebugDrowsy: (() -> Unit)? = null,
+    onAcknowledgeAlert: () -> Unit = {},
+    onDismissAlert: () -> Unit = {},
     onDangerPersisted: () -> Unit,
     onFinishTrip: () -> Unit,
     onTripCompleted: () -> Unit,
@@ -120,22 +127,54 @@ fun ActiveDrivingScreen(
         }
     }
 
-    ActiveDrivingContent(
-        driverName = sessionState.activeDriver?.fullName ?: "Không xác định tài xế",
-        vehiclePlate = sessionState.activeVehicle?.plateNumber ?: "Không xác định phương tiện",
-        sessionLabel = sessionState.activeSession?.let { "Phiên #${it.id} • ${it.status} • ${it.syncStatus}" }
-            ?: "Chưa có phiên Backend",
-        elapsedSeconds = elapsedSeconds,
-        presentation = presentation,
-        balanceBrightnessEnabled = balanceBrightnessEnabled,
-        onToggleBalanceBrightness = monitoringViewModel::setBalanceBrightness,
-        finishEnabled = sessionState.activeSession?.status == "ACTIVE" &&
-            sessionState.completionState != CompletionState.Submitting,
-        finishSubmitting = sessionState.completionState == CompletionState.Submitting,
-        cameraContent = { CameraPreview(monitoringViewModel, Modifier.fillMaxSize()) },
-        onInjectDebugDrowsy = onInjectDebugDrowsy,
-        onFinishTrip = onFinishTrip,
-    )
+    val showDangerOverlay = alertUiState.isAlertActive ||
+        sessionState.acknowledgementState == AcknowledgementState.Submitting
+
+    LaunchedEffect(sessionState.acknowledgementState, alertUiState.isAlertActive) {
+        if (!alertUiState.isAlertActive) {
+            when (val ackState = sessionState.acknowledgementState) {
+                AcknowledgementState.Success -> onDismissAlert()
+                is AcknowledgementState.Error -> {
+                    snackbarHostState.showSnackbar(ackState.message)
+                    onDismissAlert()
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        ActiveDrivingContent(
+            driverName = sessionState.activeDriver?.fullName ?: "Không xác định tài xế",
+            vehiclePlate = sessionState.activeVehicle?.plateNumber ?: "Không xác định phương tiện",
+            sessionLabel = sessionState.activeSession?.let { "Phiên #${it.id} • ${it.status} • ${it.syncStatus}" }
+                ?: "Chưa có phiên Backend",
+            elapsedSeconds = elapsedSeconds,
+            presentation = presentation,
+            balanceBrightnessEnabled = balanceBrightnessEnabled,
+            onToggleBalanceBrightness = monitoringViewModel::setBalanceBrightness,
+            finishEnabled = sessionState.activeSession?.status == "ACTIVE" &&
+                sessionState.completionState != CompletionState.Submitting,
+            finishSubmitting = sessionState.completionState == CompletionState.Submitting,
+            backEnabled = !showDangerOverlay,
+            cameraContent = { CameraPreview(monitoringViewModel, Modifier.fillMaxSize()) },
+            onInjectDebugDrowsy = onInjectDebugDrowsy,
+            onFinishTrip = onFinishTrip,
+        )
+
+        // Render DangerAlertScreen as an overlay so CameraX, MediaPipe, ONNX, and 60s FFT
+        // stay mounted and uninterrupted across safety alerts and acknowledgements.
+        if (showDangerOverlay) {
+            DangerAlertScreen(
+                sessionState = sessionState,
+                alertUiState = alertUiState,
+                playbackStatus = alertPlaybackStatus,
+                snackbarHostState = snackbarHostState,
+                onAcknowledge = onAcknowledgeAlert,
+                onDismiss = onDismissAlert,
+            )
+        }
+    }
 }
 
 @Composable
@@ -149,6 +188,7 @@ private fun ActiveDrivingContent(
     onToggleBalanceBrightness: (Boolean) -> Unit,
     finishEnabled: Boolean,
     finishSubmitting: Boolean,
+    backEnabled: Boolean = true,
     cameraContent: @Composable () -> Unit,
     onInjectDebugDrowsy: (() -> Unit)? = null,
     onFinishTrip: () -> Unit,
@@ -156,7 +196,7 @@ private fun ActiveDrivingContent(
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler {
+    BackHandler(enabled = backEnabled) {
         if (!finishSubmitting) confirmFinish = true
     }
 

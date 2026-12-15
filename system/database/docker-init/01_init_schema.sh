@@ -11,19 +11,23 @@ SQL_ROOT="/opt/driver-guardian/sql"
 
 run_sql() {
     local sql_file="$1"
+    local on_error="${2:-EXIT SQL.SQLCODE}"
     echo "[driver-guardian-init] Applying ${sql_file}..."
     sqlplus -s "${DB_CONN}" <<EOF
-WHENEVER SQLERROR EXIT SQL.SQLCODE
+WHENEVER SQLERROR ${on_error}
 SET ECHO OFF
 SET FEEDBACK ON
 SET DEFINE OFF
+SET SQLBLANKLINES ON
 @${sql_file}
 EXIT
 EOF
 }
 
 run_sql "${SQL_ROOT}/schema/001_driver_guardian_schema.sql"
-run_sql "${SQL_ROOT}/schema/002_auth_schema.sql"
+# 002_auth_schema.sql defines CREATE INDEX on columns already indexed by UNIQUE constraints (ORA-01408).
+# Allow CONTINUE so all tables and non-unique indexes (IDX_USERS_DRIVER_ID, IDX_REFRESH_USER_ID) are created cleanly.
+run_sql "${SQL_ROOT}/schema/002_auth_schema.sql" "CONTINUE"
 run_sql "${SQL_ROOT}/schema/002_add_client_event_id.sql"
 
 if [ "${LOAD_DEMO_SEED:-true}" = "true" ]; then

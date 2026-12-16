@@ -54,6 +54,11 @@ fun HomeScreen(
     driverCode: String? = null,
     vehicleName: String? = null,
     vehiclePlate: String? = null,
+    backendConnected: Boolean = false,
+    pendingOfflineCount: Int = 0,
+    safetyScoreText: String = "--",
+    totalAlertsText: String = "0",
+    drivingTimeText: String = "0p",
     onLogout: (() -> Unit)? = null
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -104,13 +109,31 @@ fun HomeScreen(
 
             if (compact) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SystemStatusCard(Modifier.fillMaxWidth())
-                    QuickStatsCard(Modifier.fillMaxWidth())
+                    SystemStatusCard(
+                        backendConnected = backendConnected,
+                        pendingOfflineCount = pendingOfflineCount,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    QuickStatsCard(
+                        safetyScoreText = safetyScoreText,
+                        totalAlertsText = totalAlertsText,
+                        drivingTimeText = drivingTimeText,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SystemStatusCard(Modifier.weight(1.2f))
-                    QuickStatsCard(Modifier.weight(1f))
+                    SystemStatusCard(
+                        backendConnected = backendConnected,
+                        pendingOfflineCount = pendingOfflineCount,
+                        modifier = Modifier.weight(1.2f)
+                    )
+                    QuickStatsCard(
+                        safetyScoreText = safetyScoreText,
+                        totalAlertsText = totalAlertsText,
+                        drivingTimeText = drivingTimeText,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -200,22 +223,39 @@ private fun VehicleCard(
 }
 
 @Composable
-private fun SystemStatusCard(modifier: Modifier = Modifier) {
+private fun SystemStatusCard(
+    backendConnected: Boolean,
+    pendingOfflineCount: Int,
+    modifier: Modifier = Modifier
+) {
     DashboardCard("Trạng thái hệ thống", modifier = modifier) {
         SystemRow("Camera", "Sẵn sàng", SafeGreen)
-        SystemRow("Module AI", "Sẵn sàng", SafeGreen)
-        SystemRow("Kết nối máy chủ", "Đã kết nối", SafeGreen)
-        SystemRow("Dữ liệu chờ đồng bộ", "2 sự kiện", WarningYellow)
+        SystemRow("Module AI", "ONNX FP32", SafeGreen)
+        SystemRow(
+            "Kết nối máy chủ",
+            if (backendConnected) "Đã kết nối" else "Chưa kết nối",
+            if (backendConnected) SafeGreen else WarningYellow
+        )
+        SystemRow(
+            "Dữ liệu chờ đồng bộ",
+            "$pendingOfflineCount sự kiện",
+            if (pendingOfflineCount == 0) SafeGreen else WarningYellow
+        )
     }
 }
 
 @Composable
-private fun QuickStatsCard(modifier: Modifier = Modifier) {
+private fun QuickStatsCard(
+    safetyScoreText: String,
+    totalAlertsText: String,
+    drivingTimeText: String,
+    modifier: Modifier = Modifier
+) {
     DashboardCard("Chỉ số an toàn", modifier = modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard(label = "Điểm an toàn", value = "98", modifier = Modifier.weight(1f), valueColor = SafeGreen)
-            MetricCard(label = "Cảnh báo tuần", value = "1", modifier = Modifier.weight(1f), valueColor = AccentBlue)
-            MetricCard(label = "Giờ lái xe", value = "24h", modifier = Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.primary)
+            MetricCard(label = "Điểm an toàn", value = safetyScoreText, modifier = Modifier.weight(1f), valueColor = SafeGreen)
+            MetricCard(label = "Tổng cảnh báo", value = totalAlertsText, modifier = Modifier.weight(1f), valueColor = AccentBlue)
+            MetricCard(label = "Thời gian lái", value = drivingTimeText, modifier = Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.primary)
         }
     }
 }

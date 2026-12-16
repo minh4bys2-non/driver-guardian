@@ -163,6 +163,7 @@ fun DriverGuardianApp() {
             }
             is AuthUiState.Unauthenticated -> {
                 sessionViewModel.setAuthenticatedDriver(null)
+                insightsViewModel.invalidate(clearData = true)
                 if (currentRoute != null && currentRoute != Screen.Login.route) {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }
@@ -370,11 +371,33 @@ private fun AppNavHost(
             )
         }
         composable(Screen.Home.route) {
+            val driverId = currentUserProfile?.driver?.driverId
+            androidx.compose.runtime.LaunchedEffect(driverId) {
+                if (driverId != null) {
+                    insightsViewModel.load(driverId)
+                } else {
+                    insightsViewModel.invalidate(clearData = true)
+                }
+            }
             val driverDisplayName = currentUserProfile?.driver?.fullName
                 ?: currentUserProfile?.displayName
                 ?: "Tài xế"
             val selectedVehicle = sessionUiState.vehicles.firstOrNull { it.id == sessionUiState.selectedVehicleId }
                 ?: sessionUiState.vehicles.firstOrNull()
+            val scoredSessions = insightsUiState.sessions.mapNotNull { it.safetyScore }
+            val safetyScoreText = if (scoredSessions.isNotEmpty()) {
+                "${scoredSessions.average().toInt()}"
+            } else {
+                "--"
+            }
+            val totalAlertsText = insightsUiState.sessions.sumOf { it.totalAlerts }.toString()
+            val totalSeconds = insightsUiState.sessions.sumOf { it.durationSeconds }
+            val drivingTimeText = when {
+                totalSeconds >= 3600 -> "${totalSeconds / 3600}h"
+                totalSeconds >= 60 -> "${totalSeconds / 60}p"
+                totalSeconds > 0 -> "${totalSeconds}s"
+                else -> "0p"
+            }
             HomeScreen(
                 onStartTrip = { navController.safeNavigate(Screen.Selection.route) },
                 onHistory = { navController.safeNavigate(Screen.TripHistory.route) },
@@ -385,6 +408,11 @@ private fun AppNavHost(
                 driverCode = currentUserProfile?.driver?.driverCode,
                 vehicleName = selectedVehicle?.name,
                 vehiclePlate = selectedVehicle?.plateNumber,
+                backendConnected = sessionUiState.loadState is com.example.driverguardian.ui.session.LoadState.Success,
+                pendingOfflineCount = alertUiState.pendingOfflineQueue.size,
+                safetyScoreText = safetyScoreText,
+                totalAlertsText = totalAlertsText,
+                drivingTimeText = drivingTimeText,
                 onLogout = { authViewModel.logout() }
             )
         }
@@ -462,6 +490,7 @@ private fun AppNavHost(
                 },
                 onTripCompleted = {
                     sessionViewModel.consumeCompletion()
+                    insightsViewModel.invalidate()
                     navController.safeNavigate(Screen.TripSummary.route)
                 }
             )

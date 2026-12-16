@@ -392,4 +392,41 @@ class SystemIntegrationAlertAndAiTest {
             assertEquals(1, coordinator.state.value.totalTriggeredCount)
         }
     }
+
+    @Test
+    fun `cooldown starts from acknowledgement time so prolonged alert does not immediately re-trigger`() {
+        var nowMs = 10_000L
+        val coordinator = DrowsinessAlertCoordinator(
+            config = AlertPolicyConfig(
+                debounceConsecutiveTicks = 2,
+                cooldownMs = 15_000L,
+                maxSyncRetries = 3,
+            ),
+            clockMs = { nowMs },
+        )
+
+        // Trigger alert at t=11s
+        assertNull(coordinator.onPipelineEvaluation(PipelineStatus.DROWSY, sessionId = 99, confidence = 0.90, durationMs = 1500))
+        nowMs += 1_000L
+        val first = coordinator.onPipelineEvaluation(PipelineStatus.DROWSY, sessionId = 99, confidence = 0.92, durationMs = 2000)
+        assertNotNull(first)
+
+        // Alert remains active for 20s (> 15s cooldown) before driver acknowledges at t=31s
+        nowMs += 20_000L
+        coordinator.acknowledgeCurrentAlert()
+        assertFalse(coordinator.state.value.isAlertActive)
+
+        // 2s & 3s after acknowledge: continuous DROWSY ticks must still be suppressed by post-ack 15s cooldown
+        nowMs += 2_000L
+        assertNull(coordinator.onPipelineEvaluation(PipelineStatus.DROWSY, sessionId = 99, confidence = 0.93, durationMs = 2100))
+        nowMs += 1_000L
+        assertNull(coordinator.onPipelineEvaluation(PipelineStatus.DROWSY, sessionId = 99, confidence = 0.93, durationMs = 2200))
+        assertFalse(coordinator.state.value.isAlertActive)
+
+        // After full 15s post-acknowledge (t=46s+), prolonged DROWSY re-triggers cleanly
+        nowMs += 13_000L
+        val second = coordinator.onPipelineEvaluation(PipelineStatus.DROWSY, sessionId = 99, confidence = 0.95, durationMs = 2500)
+        assertNotNull(second)
+        assertEquals(2, coordinator.state.value.totalTriggeredCount)
+    }
 }

@@ -76,41 +76,52 @@ fun SelectionScreen(
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (needsDriverProfile && onSetupDriverProfile != null) {
-            DashboardCard("Hoàn thiện hồ sơ tài xế", modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Vui lòng bổ sung hồ sơ tài xế (Họ tên, SĐT, GPLX) trước khi thêm phương tiện và bắt đầu chuyến đi.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onSetupDriverProfile) {
-                    Text("Hoàn thiện hồ sơ tài xế")
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                DashboardCard("Hoàn thiện hồ sơ tài xế", modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Vui lòng bổ sung hồ sơ tài xế (Họ tên, SĐT, GPLX) trước khi thêm phương tiện và bắt đầu chuyến đi.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onSetupDriverProfile) {
+                        Text("Hoàn thiện hồ sơ tài xế")
+                    }
                 }
             }
-        }
-        when (val loadState = state.loadState) {
-            LoadState.Loading -> Row(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator()
-                Text("  Đang tải dữ liệu…")
+        } else {
+            when (val loadState = state.loadState) {
+                LoadState.Loading -> Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator()
+                    Text("  Đang tải dữ liệu…")
+                }
+                is LoadState.Error -> StatusPanel(loadState.message, onRetry, Modifier.weight(1f))
+                is LoadState.Empty -> StatusPanel(loadState.message, onRetry, Modifier.weight(1f))
+                LoadState.Success -> SelectionLists(
+                    state = state,
+                    onSelectDriver = onSelectDriver,
+                    onSelectVehicle = onSelectVehicle,
+                    onOpenAddVehicle = { showAddDialog = true },
+                    onOpenEditVehicle = { vehicleToEdit = it },
+                    modifier = Modifier.weight(1f)
+                )
             }
-            is LoadState.Error -> StatusPanel(loadState.message, onRetry, Modifier.weight(1f))
-            is LoadState.Empty -> StatusPanel(loadState.message, onRetry, Modifier.weight(1f))
-            LoadState.Success -> SelectionLists(
-                state = state,
-                onSelectDriver = onSelectDriver,
-                onSelectVehicle = onSelectVehicle,
-                onOpenAddVehicle = { showAddDialog = true },
-                onOpenEditVehicle = { vehicleToEdit = it },
-                modifier = Modifier.weight(1f)
-            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(56.dp)) { Text("Hủy") }
-            Button(onClick = onContinue, enabled = state.canContinue, modifier = Modifier.weight(1f).height(56.dp)) {
+            Button(
+                onClick = onContinue,
+                enabled = !needsDriverProfile && state.canContinue,
+                modifier = Modifier.weight(1f).height(56.dp)
+            ) {
                 Text("Tiếp tục")
             }
         }

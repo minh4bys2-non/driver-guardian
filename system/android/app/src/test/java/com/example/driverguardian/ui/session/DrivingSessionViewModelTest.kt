@@ -324,6 +324,59 @@ class DrivingSessionViewModelTest {
         assertEquals(SessionSubmissionState.Success, viewModel.uiState.value.sessionSubmissionState)
     }
 
+    @Test
+    fun `offline second alert clears stale lastEvent and acknowledges locally without re-acking prior event`() = runTest(dispatcher) {
+        val acknowledged = DrowsinessEvent(5, 4, "2026-09-28T00:01:00", "DANGER", 2, null, null, "Y", "SYNCED")
+        val repository = FakeRepository(ackResult = RepositoryResult.Success(acknowledged))
+        val viewModel = readyViewModel(repository)
+        viewModel.createSession()
+        advanceUntilIdle()
+
+        // 1. Alert #1 succeeds online and is acknowledged
+        assertNotNull(viewModel.injectDebugDrowsyAlert())
+        advanceUntilIdle()
+        assertEquals(5, viewModel.uiState.value.lastEvent?.id)
+        viewModel.acknowledgeActiveAlert()
+        advanceUntilIdle()
+        assertEquals(1, repository.ackCalls)
+
+        // 2. Network drops; Alert #2 triggers offline
+        repository.eventResult = RepositoryResult.Error("Không thể kết nối tới máy chủ Driver Guardian.")
+        assertNotNull(viewModel.injectDebugDrowsyAlert())
+        assertEquals(null, viewModel.uiState.value.lastEvent)
+        advanceUntilIdle()
+        assertEquals(null, viewModel.uiState.value.lastEvent)
+        assertEquals(1, viewModel.alertUiState.value.pendingOfflineQueue.size)
+
+        // 3. Acknowledging Alert #2 must NOT re-ack stale Event #5; marks offline deferred ack and succeeds immediately
+        viewModel.acknowledgeActiveAlert()
+        advanceUntilIdle()
+        assertEquals(1, repository.ackCalls)
+        assertEquals(AcknowledgementState.Success, viewModel.uiState.value.acknowledgementState)
+        assertTrue(viewModel.alertUiState.value.pendingOfflineQueue.first().pendingAcknowledge)
+    }
+
+    @Test
+    fun `logging out clears previous driver vehicles and active session state`() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val viewModel = DrivingSessionViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.setAuthenticatedDriver(com.example.driverguardian.domain.model.DriverSummary(1, "DRV-1", "Lan"))
+        advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.vehicles.size)
+        viewModel.createSession()
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.activeSession)
+
+        // Simulate logout / switch to unlinked account
+        viewModel.setAuthenticatedDriver(null)
+        assertTrue(viewModel.uiState.value.vehicles.isEmpty())
+        assertEquals(null, viewModel.uiState.value.activeSession)
+        assertEquals(null, viewModel.uiState.value.selectedDriverId)
+        assertEquals(null, viewModel.uiState.value.selectedVehicleId)
+    }
+
     private suspend fun TestScope.readyViewModel(repository: FakeRepository): DrivingSessionViewModel {
         val viewModel = DrivingSessionViewModel(repository)
         advanceUntilIdle()
@@ -338,7 +391,7 @@ private class FakeRepository(
     private val vehicles: List<Vehicle> = listOf(Vehicle(2, "51A", "Bus", "BUS", null, "ACTIVE", "2026-09-28T00:00:00")),
     private val model: ModelVersion = ModelVersion(3, "v1", null, null, null, "Y", "2026-09-28T00:00:00"),
     sessionResult: RepositoryResult<DrivingSession> = RepositoryResult.Success(DrivingSession(4, 1, 2, 3, "2026-09-28T00:00:00", 0, 0, "ACTIVE", "SYNCED")),
-    private val eventResult: RepositoryResult<DrowsinessEvent> = RepositoryResult.Success(DrowsinessEvent(5, 4, "2026-09-28T00:01:00", "DANGER", 2, null, null, "N", "SYNCED")),
+    eventResult: RepositoryResult<DrowsinessEvent> = RepositoryResult.Success(DrowsinessEvent(5, 4, "2026-09-28T00:01:00", "DANGER", 2, null, null, "N", "SYNCED")),
     private val driverResult: RepositoryResult<List<Driver>>? = null,
     private val sessionGate: CompletableDeferred<Unit>? = null,
     private val eventGate: CompletableDeferred<Unit>? = null,
@@ -349,6 +402,7 @@ private class FakeRepository(
     private val ackGate: CompletableDeferred<Unit>? = null
 ) : DriverGuardianRepository {
     var sessionResult = sessionResult
+    var eventResult = eventResult
     var lastDriverState: String? = null
     var lastAlertLevel: Int? = null
     var sessionCalls = 0

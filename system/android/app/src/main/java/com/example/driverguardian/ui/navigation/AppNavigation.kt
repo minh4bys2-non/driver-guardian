@@ -149,9 +149,15 @@ fun DriverGuardianApp() {
         when (val state = authUiState) {
             is AuthUiState.Authenticated -> {
                 sessionViewModel.setAuthenticatedDriver(state.user.driver)
-                if (currentRoute == Screen.Login.route || currentRoute == Screen.DriverProfileSetup.route) {
+                if (currentRoute == Screen.Login.route) {
                     navController.navigate(Screen.Home.route) {
                         popUpTo(0) { inclusive = true }
+                    }
+                } else if (currentRoute == Screen.DriverProfileSetup.route) {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 }
             }
@@ -352,7 +358,7 @@ private fun AppNavHost(
                 onLicenseNumberChange = setupViewModel::onLicenseNumberChange,
                 onSave = {
                     setupViewModel.saveProfile {
-                        navController.popBackStack()
+                        // Single navigation handled by LaunchedEffect(authUiState) upon AuthState.Authenticated
                     }
                 },
                 onLogout = {

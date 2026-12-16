@@ -159,6 +159,7 @@ class DrowsinessAlertCoordinator(
     @Synchronized
     fun acknowledgeCurrentAlert() {
         consecutiveDrowsyTicks = 0
+        lastTriggerTimeMs = clockMs()
         val cur = _state.value
         val active = cur.activeEvent
         val needsDeferredAck = active != null && active.syncedRemoteEventId == null

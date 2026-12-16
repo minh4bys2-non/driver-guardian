@@ -33,6 +33,13 @@ class DriverInsightsViewModel(
     val uiState: StateFlow<DriverInsightsUiState> = mutableState.asStateFlow()
     private var loadedDriverId: Int? = null
 
+    fun invalidate(clearData: Boolean = false) {
+        loadedDriverId = null
+        if (clearData) {
+            mutableState.value = DriverInsightsUiState()
+        }
+    }
+
     fun load(driverId: Int?, force: Boolean = false) {
         if (driverId == null) {
             loadedDriverId = null

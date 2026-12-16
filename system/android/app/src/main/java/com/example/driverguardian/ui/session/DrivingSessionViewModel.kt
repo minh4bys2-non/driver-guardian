@@ -46,14 +46,23 @@ class DrivingSessionViewModel(
     fun setAuthenticatedDriver(driver: DriverSummary?) {
         val previousDriver = currentAuthDriver
         currentAuthDriver = driver
+        if (driver == null) {
+            if (previousDriver != null) {
+                alertNotifier?.stopAlert()
+                alertCoordinator.resetForNewSession()
+                mutableUiState.value = DrivingSessionUiState()
+            } else {
+                mutableUiState.update { it.copy(authenticatedDriver = null) }
+            }
+            return
+        }
         mutableUiState.update { state ->
-            val updatedDriverId = driver?.driverId ?: state.selectedDriverId
             state.copy(
                 authenticatedDriver = driver,
-                selectedDriverId = updatedDriverId
+                selectedDriverId = driver.driverId
             )
         }
-        if (driver != null && (previousDriver?.driverId != driver.driverId || mutableUiState.value.loadState is LoadState.Error)) {
+        if (previousDriver?.driverId != driver.driverId || mutableUiState.value.loadState is LoadState.Error) {
             refresh()
         }
     }
@@ -212,6 +221,12 @@ class DrivingSessionViewModel(
             durationMs = durationMs,
             ownerDriverId = session.driverId,
         ) ?: return null
+        mutableUiState.update {
+            it.copy(
+                lastEvent = null,
+                acknowledgementState = AcknowledgementState.Idle,
+            )
+        }
         startPersistentAlertHardware()
         dispatchAlertEventToBackend(triggered)
         return triggered
@@ -224,6 +239,12 @@ class DrivingSessionViewModel(
             sessionId = session.id,
             ownerDriverId = session.driverId,
         ) ?: return null
+        mutableUiState.update {
+            it.copy(
+                lastEvent = null,
+                acknowledgementState = AcknowledgementState.Idle,
+            )
+        }
         startPersistentAlertHardware()
         dispatchAlertEventToBackend(triggered)
         return triggered
